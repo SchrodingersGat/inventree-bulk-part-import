@@ -79,9 +79,11 @@ function formatValue(value: string | boolean): string {
 function PartDecisionSelect({
   part,
   decision,
+  disabled,
   onDecide
 }: {
   part: PlannedPart;
+  disabled: boolean;
   decision?: PartDecision;
   onDecide: (decision: PartDecision | null) => void;
 }) {
@@ -102,6 +104,7 @@ function PartDecisionSelect({
       size='xs'
       aria-label={`Decision for ${part.data.name || part.data.ipn}`}
       placeholder='Select what to do'
+      disabled={disabled}
       data={options}
       value={
         applied?.action === 'update'
@@ -204,6 +207,8 @@ export function PlanReview({
   onBack: () => void;
 }) {
   const [plan, setPlan] = useState<ImportPlan | null>(null);
+  // The review which was used to create the current plan
+  const [applied, setApplied] = useState<ReviewState>(review);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState<number>(0);
@@ -269,6 +274,7 @@ export function PlanReview({
       )
       .then((response) => {
         setPlan(response.data);
+        setApplied(review);
         setLoading(false);
       })
       .catch((err) => {
@@ -303,6 +309,15 @@ export function PlanReview({
         parts: decision ? { ...parts, [key]: decision } : parts
       };
     });
+
+  // A row is inactive until the server has applied the latest change to it
+  const isPartUpdating = ({ key, lines }: PlannedPart): boolean =>
+    review.parts[key] !== applied.parts[key] ||
+    lines.some(
+      (line) =>
+        review.edits[line] !== applied.edits[line] ||
+        review.removed.includes(line) !== applied.removed.includes(line)
+    );
 
   const visible = (plan?.parts ?? []).filter(
     (part) => filter === 'all' || getCategory(part) === filter
@@ -388,8 +403,12 @@ export function PlanReview({
       {plan && (
         <>
           <CompanyReview
+            context={context}
             companies={plan.companies}
             decisions={review.companies}
+            isUpdating={(key) =>
+              review.companies[key] !== applied.companies[key]
+            }
             onDecide={(key, decision) =>
               onReviewChange((current) => {
                 const { [key]: _removed, ...companies } = current.companies;
@@ -436,9 +455,14 @@ export function PlanReview({
                   .map((part) => {
                     const { label, color } = CATEGORIES[getCategory(part)];
                     const { ipn, name, revision } = part.data;
+                    const updating = isPartUpdating(part);
 
                     return (
-                      <Table.Tr key={part.key}>
+                      <Table.Tr
+                        key={part.key}
+                        aria-busy={updating}
+                        opacity={updating ? 0.5 : undefined}
+                      >
                         <Table.Td c='dimmed' title={describeLines(part.lines)}>
                           {part.lines.slice(0, 3).join(', ')}
                           {part.lines.length > 3 && '...'}
@@ -472,6 +496,7 @@ export function PlanReview({
                               part.choices.includes('update') && (
                                 <PartDecisionSelect
                                   part={part}
+                                  disabled={updating}
                                   decision={review.parts[part.key]}
                                   onDecide={(decision) =>
                                     decidePart(part.key, decision)
@@ -486,6 +511,7 @@ export function PlanReview({
                               <Button
                                 size='xs'
                                 variant='default'
+                                disabled={updating}
                                 onClick={() => decidePart(part.key, null)}
                               >
                                 Include
@@ -495,6 +521,7 @@ export function PlanReview({
                                 <Button
                                   size='xs'
                                   variant='default'
+                                  disabled={updating}
                                   onClick={() =>
                                     setEditing(
                                       rows.filter(({ line }) =>
@@ -508,6 +535,7 @@ export function PlanReview({
                                 <Button
                                   size='xs'
                                   variant='default'
+                                  disabled={updating}
                                   onClick={() =>
                                     decidePart(part.key, { action: 'skip' })
                                   }
@@ -520,6 +548,7 @@ export function PlanReview({
                               size='xs'
                               variant='subtle'
                               color='red'
+                              disabled={updating}
                               onClick={() =>
                                 onReviewChange((current) => ({
                                   ...current,

@@ -450,6 +450,7 @@ class ImportPlanner:
                             "matches": [],
                             "new_roles": [],
                             "can_create": False,
+                            "can_select": False,
                             "message": "",
                         },
                     )
@@ -492,6 +493,8 @@ class ImportPlanner:
 
     def resolve_company(self, entry: dict, matches: list, selected: dict) -> None:
         """Decide how a single company name is imported."""
+        entry["can_select"] = True
+
         decision = self.company_decisions.get(entry["key"], {})
         action = decision.get("action")
         company = None

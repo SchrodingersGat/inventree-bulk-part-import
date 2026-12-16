@@ -1,5 +1,6 @@
 """API serializers for the BulkPartImport plugin."""
 
+from company.models import Company
 from django.utils.translation import gettext_lazy as _
 from part.models import PartCategory
 from rest_framework import serializers
@@ -118,6 +119,16 @@ class CategorySerializer(serializers.Serializer):
             )
 
         return category
+
+
+class CompanySerializer(serializers.Serializer):
+    """An existing company, to use in place of a name from the workbook."""
+
+    company = serializers.PrimaryKeyRelatedField(
+        queryset=Company.objects.all(),
+        label=_("Company"),
+        help_text=_("Existing company to use instead"),
+    )
 
 
 class PlanRequestSerializer(CategorySerializer):

@@ -113,6 +113,7 @@ export interface PlannedCompany {
   matches: CompanyReference[];
   new_roles: string[];
   can_create: boolean;
+  can_select: boolean;
   message: string;
 }
 

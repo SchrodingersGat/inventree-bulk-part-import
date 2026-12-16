@@ -33,7 +33,7 @@ The review lists each part which would be created or updated:
 
 - Parts are matched by IPN (or by name, if there is no IPN) and revision. If the match is not certain, you must choose what to do.
 - For an existing part, only the description and the assembly flag are updated. A blank cell never clears a value.
-- Each new company must be confirmed individually, replaced with an existing company, or left out.
+- Each new company must be confirmed individually, replaced with an existing company, or left out. A company which was matched by name can also be replaced.
 - If a category does not exist, the row is flagged and the category selected for new parts is used.
 
 Rows can be edited, skipped or removed. The workbook itself is not changed, and the review is lost if you leave the page.

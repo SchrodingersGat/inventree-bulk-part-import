@@ -1,11 +1,12 @@
 """API views for the BulkPartImport plugin."""
 
 from common.settings import get_global_setting
+from company.models import Company
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from plugin import registry
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.generics import GenericAPIView
 from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.response import Response
@@ -16,6 +17,7 @@ from .permissions import PartImportPermission, check_request_permission
 from .plan import ImportPlanner
 from .serializers import (
     CategorySerializer,
+    CompanySerializer,
     ParseRequestSerializer,
     ParseResponseSerializer,
     PlanRequestSerializer,
@@ -88,6 +90,30 @@ class SelectCategoryView(GenericAPIView):
             if category
             else None
         })
+
+
+class SelectCompanyView(GenericAPIView):
+    """Check the existing company which is selected in place of a workbook name.
+
+    This provides the company form in the panel. No changes are made to the database.
+    """
+
+    permission_classes = [PartImportPermission]
+    parser_classes = [JSONParser]
+    serializer_class = CompanySerializer
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    def post(self, request, *args, **kwargs):
+        """Return the details of the selected company."""
+        # Check this first, so that the response does not reveal which companies exist
+        if not check_request_permission(request, Company, "view"):
+            raise PermissionDenied(_("You do not have permission to view companies"))
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        company = serializer.validated_data["company"]
+
+        return Response({"company": {"pk": company.pk, "name": company.name}})
 
 
 class PlanImportView(GenericAPIView):

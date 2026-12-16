@@ -2,7 +2,7 @@ import {
   checkPluginVersion,
   type InvenTreePluginContext
 } from '@inventreedb/ui';
-import { Alert, Stack, Stepper } from '@mantine/core';
+import { Alert, Divider, Stack, Stepper } from '@mantine/core';
 import { type ReactNode, useState } from 'react';
 
 import { PlanReview } from './PlanReview';
@@ -153,6 +153,7 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
           allowStepSelect={false}
         />
       </Stepper>
+      <Divider />
       {content}
     </Stack>
   );

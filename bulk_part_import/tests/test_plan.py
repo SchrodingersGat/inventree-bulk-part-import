@@ -423,6 +423,31 @@ class CompanyPlanTests(PlanTestCase):
         )
         self.assertEqual(data["parts"][0]["status"], "ready")
 
+    def test_select_company(self):
+        """Any existing company can be used in place of the workbook name."""
+        url = reverse("plugin:bulk-part-import:company")
+        matched = Company.objects.create(name="Boltworks", is_manufacturer=True)
+        other = Company.objects.create(name="Unrelated", is_supplier=True)
+
+        field = self.options(url).data["actions"]["POST"]["company"]
+        self.assertEqual(field["type"], "related field")
+        self.assertEqual(field["model"], "company")
+
+        data = self.post(url, {"company": other.pk}, expected_code=200).data
+        self.assertEqual(data["company"], {"pk": other.pk, "name": "Unrelated"})
+        self.post(url, {"company": 999999}, expected_code=400)
+
+        # This also replaces a company which was matched by name
+        company = self.plan(self.row, suppliers=False)["companies"][0]
+        self.assertEqual(company["company"]["pk"], matched.pk)
+        self.assertTrue(company["can_select"])
+
+        decision = {"key": company["key"], "action": "use", "company": other.pk}
+        data = self.plan(self.row, suppliers=False, company_decisions=[decision])
+        company = data["companies"][0]
+        self.assertEqual(company["company"]["pk"], other.pk)
+        self.assertEqual(company["new_roles"], ["manufacturer"])
+
     def test_ambiguous_company(self):
         """The user must choose between companies with the same name."""
         for email in ["a@example.com", "b@example.com"]:
@@ -511,6 +536,12 @@ class PlanPermissionTests(PlanTestCase):
         company = self.plan(row)["companies"][0]
         self.assertEqual(company["status"], "error")
         self.assertEqual(company["matches"], [])
+        self.assertFalse(company["can_select"])
+
+        # The response is the same if the company does not exist
+        url = reverse("plugin:bulk-part-import:company")
+        for pk in [Company.objects.first().pk, 999999]:
+            self.post(url, {"company": pk}, expected_code=403)
 
     def test_no_access(self):
         """The endpoint is not available to other users."""
