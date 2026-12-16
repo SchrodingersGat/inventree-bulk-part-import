@@ -5,15 +5,15 @@ import {
 import { Alert, Divider, Stack, Stepper } from '@mantine/core';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { ImportPreview } from './ImportPreview';
 import { ImportResults, isImported } from './ImportResults';
 import { importParts } from './importParts';
 import { PlanReview } from './PlanReview';
 import type {
-  ImportPlan,
   ImportProgress,
   ImportResult,
   PlannedPart,
-  PlanRow,
+  ReviewedImport,
   ReviewState,
   Workbook
 } from './types';
@@ -64,6 +64,8 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
   const [review, setReview] = useState<ReviewState>(() =>
     createReview(context)
   );
+  // The parts to select from, before the import is started
+  const [reviewed, setReviewed] = useState<ReviewedImport | null>(null);
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,10 +95,11 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
   }, [importing]);
 
   const startImport = async (
-    plan: ImportPlan,
-    parts: PlannedPart[],
-    rows: PlanRow[]
+    { plan, rows }: ReviewedImport,
+    parts: PlannedPart[]
   ) => {
+    // The review is repeated before anything else can be imported
+    setReviewed(null);
     stopRequested.current = false;
     setProgress({
       total: parts.length,
@@ -203,6 +206,16 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
         }}
       />
     );
+  } else if (workbook && reviewed) {
+    step = STEP_IMPORT;
+    content = (
+      <ImportPreview
+        reviewed={reviewed}
+        fields={workbook.fields}
+        onBack={() => setReviewed(null)}
+        onImport={(parts) => startImport(reviewed, parts)}
+      />
+    );
   } else if (workbook && reviewing) {
     step = STEP_REVIEW;
     content = (
@@ -213,7 +226,7 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
         review={review}
         onReviewChange={setReview}
         onBack={() => setReviewing(false)}
-        onImport={startImport}
+        onContinue={setReviewed}
       />
     );
   } else if (workbook) {
@@ -246,7 +259,11 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
         active={step}
         size='xs'
         aria-label='Import progress'
-        onStepClick={() => setReviewing(false)}
+        iconSize={20}
+        onStepClick={(index) => {
+          setReviewed(null);
+          setReviewing(index === STEP_REVIEW);
+        }}
       >
         {/* Going back to the first step would discard the workbook */}
         <Stepper.Step
@@ -257,12 +274,12 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
         <Stepper.Step
           label='Select columns'
           description='Match columns to fields'
-          allowStepSelect={step === STEP_REVIEW}
+          allowStepSelect={step === STEP_REVIEW || !!reviewed}
         />
         <Stepper.Step
           label='Review changes'
           description='Check each part'
-          allowStepSelect={false}
+          allowStepSelect={!!reviewed}
         />
         <Stepper.Step
           label='Import'

@@ -38,7 +38,7 @@ The review lists each part which would be created or updated:
 
 Rows can be edited, skipped or removed. The workbook itself is not changed, and the review is lost if you leave the page.
 
-Press **Import** to save the parts which are ready. Parts with errors or open questions are not imported, and stay in the review until they are resolved.
+Press **Continue** to list the parts which are ready, then select which of them to import. Nothing is saved until you press **Import selected parts**. Parts which are not selected, or which have errors or open questions, stay in the review.
 
 Each part is saved separately, along with its manufacturer and supplier parts. If anything fails, nothing is saved for that part and the others continue. If a record was changed by somebody else after the review, the part has to be checked again. Importing the same workbook again does not create duplicates.
 

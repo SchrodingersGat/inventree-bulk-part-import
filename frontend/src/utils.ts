@@ -57,3 +57,17 @@ export function getErrorMessage(error: any, fallback: string): string {
 
   return fallback;
 }
+
+/**
+ * Describe a number of rows, e.g. '1 row'.
+ */
+export function countRows(count: number): string {
+  return count === 1 ? '1 row' : `${count} rows`;
+}
+
+/**
+ * Describe a number of parts, e.g. '1 part'.
+ */
+export function countParts(count: number): string {
+  return count === 1 ? '1 part' : `${count} parts`;
+}

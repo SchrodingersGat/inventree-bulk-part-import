@@ -20,16 +20,17 @@ import { CategorySelect } from './CategorySelect';
 import { CompanyReview } from './CompanyReview';
 import { EditRowsModal } from './EditRowsModal';
 import { getPlanOptions } from './importParts';
+import { describePart, PartChanges } from './PartChanges';
 import type {
-  ExistingPart,
   ImportPlan,
   PartDecision,
   PlannedPart,
   PlanRow,
+  ReviewedImport,
   ReviewState,
   Workbook
 } from './types';
-import { describeLines, getErrorMessage } from './utils';
+import { countParts, countRows, describeLines, getErrorMessage } from './utils';
 
 const PLAN_URL = '/plugin/bulk-part-import/plan/';
 const PLAN_TIMEOUT = 90 * 1000;
@@ -46,33 +47,8 @@ const CATEGORIES: Record<Category, { label: string; color: string }> = {
   skipped: { label: 'Skipped', color: 'gray' }
 };
 
-const PROBLEM_COLORS = {
-  error: 'red',
-  decision: 'orange',
-  warning: 'yellow.8'
-};
-
-function countRows(count: number): string {
-  return count === 1 ? '1 row' : `${count} rows`;
-}
-
 function getCategory(part: PlannedPart): Category {
   return part.status === 'ready' ? (part.action as Category) : part.status;
-}
-
-function describePart(part: ExistingPart): string {
-  const name = [part.IPN, part.name].filter(Boolean).join(' | ');
-  const revision = part.revision ? `revision ${part.revision}` : 'no revision';
-
-  return `${name} (${revision}${part.active ? '' : ', inactive'}, #${part.pk})`;
-}
-
-function formatValue(value: string | boolean): string {
-  if (typeof value === 'boolean') {
-    return value ? 'Yes' : 'No';
-  }
-
-  return value || '(blank)';
 }
 
 /**
@@ -128,69 +104,6 @@ function PartDecisionSelect({
 }
 
 /**
- * List what will happen to a single part.
- */
-function PartChanges({
-  part,
-  labels
-}: {
-  part: PlannedPart;
-  labels: Record<string, string>;
-}) {
-  if (part.action === 'skip') {
-    return null;
-  }
-
-  return (
-    <Stack gap={2}>
-      {part.part && (
-        <Text size='xs' c='dimmed'>
-          Existing part: {describePart(part.part)}
-        </Text>
-      )}
-      {part.action === 'create' && (
-        <Text size='sm'>
-          New part in {part.data.category ?? 'no category'}
-          {part.data.description && `: ${part.data.description}`}
-        </Text>
-      )}
-      {part.changes.map((change) => (
-        <Text key={change.field} size='sm'>
-          {labels[change.field] ?? change.field}:{' '}
-          <Text span c='dimmed' td='line-through'>
-            {formatValue(change.old)}
-          </Text>{' '}
-          {formatValue(change.new)}
-        </Text>
-      ))}
-      {part.manufacturer_parts
-        .filter(({ action }) => action !== 'none')
-        .map(({ manufacturer, MPN }) => (
-          <Text key={`${manufacturer}-${MPN}`} size='sm'>
-            New manufacturer part: {manufacturer}, {MPN}
-          </Text>
-        ))}
-      {part.supplier_parts
-        .filter(({ action }) => action !== 'none')
-        .map(({ supplier, SKU, action }) => (
-          <Text key={`${supplier}-${SKU}`} size='sm'>
-            {action === 'link'
-              ? 'Link supplier part to its manufacturer part'
-              : 'New supplier part'}
-            : {supplier}, {SKU}
-          </Text>
-        ))}
-      {part.problems.map((problem, index) => (
-        <Text key={index} size='sm' c={PROBLEM_COLORS[problem.level]}>
-          {problem.field && `${labels[problem.field] ?? problem.field}: `}
-          {problem.message}
-        </Text>
-      ))}
-    </Stack>
-  );
-}
-
-/**
  * Review what would be created and updated, before anything is saved.
  */
 export function PlanReview({
@@ -200,7 +113,7 @@ export function PlanReview({
   review,
   onReviewChange,
   onBack,
-  onImport
+  onContinue
 }: {
   context: InvenTreePluginContext;
   workbook: Workbook;
@@ -208,7 +121,7 @@ export function PlanReview({
   review: ReviewState;
   onReviewChange: (update: (current: ReviewState) => ReviewState) => void;
   onBack: () => void;
-  onImport: (plan: ImportPlan, parts: PlannedPart[], rows: PlanRow[]) => void;
+  onContinue: (selection: ReviewedImport) => void;
 }) {
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   // The review which was used to create the current plan
@@ -354,14 +267,15 @@ export function PlanReview({
             Back to columns
           </Button>
           <Button
-            color='green'
-            // Only import what is currently shown to the user
+            // Only continue with what is currently shown to the user
             disabled={loading || !plan || importable.length === 0}
-            onClick={() => plan && onImport(plan, importable, rows)}
+            onClick={() =>
+              plan && onContinue({ plan, parts: importable, rows })
+            }
           >
             {importable.length === importTotal
-              ? `Import ${importTotal} ${importTotal === 1 ? 'part' : 'parts'}`
-              : `Import ${importable.length} of ${importTotal} parts`}
+              ? `Continue with ${countParts(importTotal)}`
+              : `Continue with ${importable.length} of ${importTotal} parts`}
           </Button>
         </Group>
       </Group>

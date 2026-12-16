@@ -84,11 +84,13 @@ export interface PlannedPart {
   choices: PartAction[];
   changes: PlanChange[];
   manufacturer_parts: {
+    company: string;
     manufacturer: string;
     MPN: string;
     action: 'create' | 'none';
   }[];
   supplier_parts: {
+    company: string;
     supplier: string;
     SKU: string;
     action: 'create' | 'link' | 'none';
@@ -156,6 +158,13 @@ export interface ReviewState {
   failures: Record<string, string>;
   parts: Record<string, PartDecision>;
   companies: Record<string, CompanyDecision>;
+}
+
+// The parts which are ready to import, once the review is complete
+export interface ReviewedImport {
+  plan: ImportPlan;
+  parts: PlannedPart[];
+  rows: PlanRow[];
 }
 
 export interface ImportResult {

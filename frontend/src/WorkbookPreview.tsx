@@ -141,7 +141,7 @@ export function WorkbookPreview({
 
       <Alert color='blue' title='Check the columns'>
         Select the field for each column, then review the changes. Nothing is
-        saved to InvenTree until you press Import.
+        saved to InvenTree until you start the import in the last step.
       </Alert>
 
       {warnings.length > 0 && (
