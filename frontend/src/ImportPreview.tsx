@@ -109,7 +109,7 @@ export function ImportPreview({
         )}
       </Alert>
 
-      <Table.ScrollContainer minWidth={700}>
+      <Table.ScrollContainer minWidth={900}>
         <Table striped withTableBorder verticalSpacing='xs'>
           <Table.Thead>
             <Table.Tr>
@@ -180,7 +180,7 @@ export function ImportPreview({
                           .join(', ')}
                       </Text>
                     </Table.Td>
-                    <Table.Td miw={300} style={{ overflowWrap: 'anywhere' }}>
+                    <Table.Td miw={480} style={{ overflowWrap: 'anywhere' }}>
                       <PartChanges part={part} labels={labels} />
                     </Table.Td>
                   </Table.Tr>

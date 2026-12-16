@@ -414,7 +414,7 @@ export function PlanReview({
             ]}
           />
 
-          <Table.ScrollContainer minWidth={800}>
+          <Table.ScrollContainer minWidth={1000}>
             <Table striped withTableBorder verticalSpacing='xs'>
               <Table.Thead>
                 <Table.Tr>
@@ -463,7 +463,7 @@ export function PlanReview({
                           </Text>
                         </Table.Td>
                         <Table.Td
-                          miw={300}
+                          miw={480}
                           style={{ overflowWrap: 'anywhere' }}
                         >
                           <Stack gap={4}>

@@ -1,4 +1,5 @@
-import { Stack, Text } from '@mantine/core';
+import { Badge, Stack, Table, Text } from '@mantine/core';
+import type { ReactNode } from 'react';
 
 import type { ExistingPart, PlannedPart } from './types';
 
@@ -23,6 +24,39 @@ function formatValue(value: string | boolean): string {
   return value || '(blank)';
 }
 
+const CHANGE_TYPES = {
+  new: { label: 'New', color: 'green' },
+  update: { label: 'Update', color: 'blue' },
+  link: { label: 'Link', color: 'blue' }
+};
+
+function ChangeRow({
+  type,
+  item,
+  children
+}: {
+  type: keyof typeof CHANGE_TYPES;
+  item: string;
+  // The remaining table cells
+  children: ReactNode;
+}) {
+  const { label, color } = CHANGE_TYPES[type];
+
+  return (
+    <Table.Tr>
+      <Table.Td w={80}>
+        <Badge size='sm' variant='light' color={color} miw='max-content'>
+          {label}
+        </Badge>
+      </Table.Td>
+      <Table.Td w={150} c='dimmed'>
+        {item}
+      </Table.Td>
+      {children}
+    </Table.Tr>
+  );
+}
+
 /**
  * List what will happen to a single part.
  */
@@ -37,45 +71,85 @@ export function PartChanges({
     return null;
   }
 
+  const manufacturerParts = part.manufacturer_parts.filter(
+    ({ action }) => action !== 'none'
+  );
+  const supplierParts = part.supplier_parts.filter(
+    ({ action }) => action !== 'none'
+  );
+  const hasChanges =
+    part.action === 'create' ||
+    part.changes.length + manufacturerParts.length + supplierParts.length > 0;
+
   return (
-    <Stack gap={2}>
+    <Stack gap={4}>
       {part.part && (
         <Text size='xs' c='dimmed'>
           Existing part: {describePart(part.part)}
         </Text>
       )}
-      {part.action === 'create' && (
-        <Text size='sm'>
-          New part in {part.data.category ?? 'no category'}
-          {part.data.description && `: ${part.data.description}`}
-        </Text>
+      {hasChanges && (
+        <Table
+          aria-label='Changes to this part'
+          withTableBorder
+          fz='sm'
+          verticalSpacing={4}
+          horizontalSpacing='xs'
+          bg='var(--mantine-color-body)'
+        >
+          <Table.Tbody>
+            {part.action === 'create' && (
+              <ChangeRow type='new' item='Part'>
+                <Table.Td c={part.data.category ? undefined : 'dimmed'}>
+                  {part.data.category ?? 'No category'}
+                </Table.Td>
+                <Table.Td c={part.data.description ? undefined : 'dimmed'}>
+                  {part.data.description ?? 'No description'}
+                </Table.Td>
+              </ChangeRow>
+            )}
+            {part.changes.map((change) => (
+              <ChangeRow
+                key={change.field}
+                type='update'
+                item={labels[change.field] ?? change.field}
+              >
+                <Table.Td c='dimmed' td='line-through'>
+                  {formatValue(change.old)}
+                </Table.Td>
+                <Table.Td>{formatValue(change.new)}</Table.Td>
+              </ChangeRow>
+            ))}
+            {manufacturerParts.map(({ manufacturer, MPN }) => (
+              <ChangeRow
+                key={`manufacturer-${manufacturer}-${MPN}`}
+                type='new'
+                item='Manufacturer part'
+              >
+                <Table.Td>{manufacturer}</Table.Td>
+                <Table.Td>{MPN}</Table.Td>
+              </ChangeRow>
+            ))}
+            {supplierParts.map(({ supplier, SKU, action }) => (
+              <ChangeRow
+                key={`supplier-${supplier}-${SKU}`}
+                type={action === 'link' ? 'link' : 'new'}
+                item='Supplier part'
+              >
+                <Table.Td>{supplier}</Table.Td>
+                <Table.Td>
+                  {SKU}
+                  {action === 'link' && (
+                    <Text size='xs' c='dimmed'>
+                      Linked to its manufacturer part
+                    </Text>
+                  )}
+                </Table.Td>
+              </ChangeRow>
+            ))}
+          </Table.Tbody>
+        </Table>
       )}
-      {part.changes.map((change) => (
-        <Text key={change.field} size='sm'>
-          {labels[change.field] ?? change.field}:{' '}
-          <Text span c='dimmed' td='line-through'>
-            {formatValue(change.old)}
-          </Text>{' '}
-          {formatValue(change.new)}
-        </Text>
-      ))}
-      {part.manufacturer_parts
-        .filter(({ action }) => action !== 'none')
-        .map(({ manufacturer, MPN }) => (
-          <Text key={`${manufacturer}-${MPN}`} size='sm'>
-            New manufacturer part: {manufacturer}, {MPN}
-          </Text>
-        ))}
-      {part.supplier_parts
-        .filter(({ action }) => action !== 'none')
-        .map(({ supplier, SKU, action }) => (
-          <Text key={`${supplier}-${SKU}`} size='sm'>
-            {action === 'link'
-              ? 'Link supplier part to its manufacturer part'
-              : 'New supplier part'}
-            : {supplier}, {SKU}
-          </Text>
-        ))}
       {part.problems.map((problem, index) => (
         <Text key={index} size='sm' c={PROBLEM_COLORS[problem.level]}>
           {problem.field && `${labels[problem.field] ?? problem.field}: `}
