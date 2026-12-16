@@ -25,10 +25,16 @@ class PlanTestCase(ImportAPITestCase):
         "purchase_order.change",
     ]
 
+    category_required = False
+
     def setUp(self):
         """Find the endpoint."""
         super().setUp()
         self.url = reverse("plugin:bulk-part-import:plan")
+
+        # Most tests do not need a category. The default is tested separately.
+        if not self.category_required:
+            self.plugin.set_setting("CATEGORY_REQUIRED", False)
 
     def plan(self, *rows, expected_code=200, **options):
         """Plan an import. The first row is on line 2, as for a real workbook."""

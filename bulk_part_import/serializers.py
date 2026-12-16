@@ -113,7 +113,7 @@ class CategorySerializer(serializers.Serializer):
         allow_null=True,
         default=None,
         label=_("Category for new parts"),
-        help_text=_("Used if a row has no category, or it cannot be used"),
+        help_text=_("Used for each row which has no category"),
     )
 
     def validate_category(self, category):

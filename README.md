@@ -21,6 +21,7 @@ pip install inventree-bulk-part-import
 | Setting | Description |
 | --- | --- |
 | Maximum Rows | Maximum number of rows allowed in a workbook (default 2000) |
+| Category Required | New parts cannot be imported without a category (default on) |
 | Additional Column Names | Extra column names to recognise, in the format `Drawing Number = ipn; Vendor Code = sku` |
 
 The file size is limited by the InvenTree *Upload Size Limit* setting.
@@ -35,6 +36,7 @@ The review lists each part which would be created or updated:
 - For an existing part, only the description and the assembly flag are updated. A blank cell never clears a value.
 - Each new company must be confirmed individually, replaced with an existing company, or left out. A company which was matched by name can also be replaced.
 - If a category does not exist, or cannot contain parts, it must be corrected before those parts can be imported. A row with no category uses the category selected for new parts.
+- By default, a new part with no category cannot be imported. Select a category for all new parts, or for each part. This can be turned off with the *Category Required* setting. Existing parts are not affected.
 
 Rows can be edited, skipped or removed. The workbook itself is not changed, and the review is lost if you leave the page.
 

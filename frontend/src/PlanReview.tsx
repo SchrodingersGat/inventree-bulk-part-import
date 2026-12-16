@@ -16,7 +16,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 
 import { CategoryReview } from './CategoryReview';
-import { CategorySelect } from './CategorySelect';
+import { CategorySelect, useRowCategory } from './CategorySelect';
 import { CompanyReview } from './CompanyReview';
 import { EditRowsModal } from './EditRowsModal';
 import { getPlanOptions } from './importParts';
@@ -46,6 +46,10 @@ const CATEGORIES: Record<Category, { label: string; color: string }> = {
   none: { label: 'No change', color: 'gray' },
   skipped: { label: 'Skipped', color: 'gray' }
 };
+
+function needsCategory(part: PlannedPart): boolean {
+  return part.problems.some(({ code }) => code === 'category_required');
+}
 
 function getCategory(part: PlannedPart): Category {
   return part.status === 'ready' ? (part.action as Category) : part.status;
@@ -216,6 +220,19 @@ export function PlanReview({
     review.companies
   ]);
 
+  const setCategory = (lines: number[], category: string) =>
+    onReviewChange((current) => ({
+      ...current,
+      edits: {
+        ...current.edits,
+        ...Object.fromEntries(
+          lines.map((line) => [line, { ...current.edits[line], category }])
+        )
+      }
+    }));
+
+  const rowCategory = useRowCategory(context, setCategory);
+
   const decidePart = (key: string, decision: PartDecision | null) =>
     onReviewChange((current) => {
       const { [key]: _removed, ...parts } = current.parts;
@@ -236,6 +253,10 @@ export function PlanReview({
         review.removed.includes(line) !== applied.removed.includes(line)
     );
 
+  const missingCategory = (plan?.parts ?? []).filter(
+    (part) => part.status !== 'skipped' && needsCategory(part)
+  ).length;
+
   // Parts with errors or open questions are left in the review
   const importable = (plan?.parts ?? []).filter(
     ({ status, action }) =>
@@ -252,6 +273,7 @@ export function PlanReview({
 
   return (
     <Stack gap='sm'>
+      {rowCategory.modal}
       <Group justify='space-between'>
         <Stack gap={0}>
           <Group gap='xs'>
@@ -290,6 +312,7 @@ export function PlanReview({
         <CategorySelect
           context={context}
           value={review.category}
+          missing={missingCategory}
           onChange={(category) => update({ category })}
         />
         <Switch
@@ -347,24 +370,12 @@ export function PlanReview({
       {plan && (
         <>
           <CategoryReview
-            context={context}
             parts={plan.parts}
             defaultCategory={review.category}
             isUpdating={isPartUpdating}
-            onReplace={(lines, category) =>
-              onReviewChange((current) => ({
-                ...current,
-                edits: {
-                  ...current.edits,
-                  ...Object.fromEntries(
-                    lines.map((line) => [
-                      line,
-                      { ...current.edits[line], category }
-                    ])
-                  )
-                }
-              }))
-            }
+            required={plan.category_required}
+            onSelect={rowCategory.open}
+            onReplace={setCategory}
           />
 
           <CompanyReview
@@ -462,6 +473,23 @@ export function PlanReview({
                               </Text>
                             )}
                             <PartChanges part={part} labels={labels} />
+                            {part.status !== 'skipped' &&
+                              needsCategory(part) && (
+                                <Button
+                                  size='xs'
+                                  variant='default'
+                                  disabled={updating}
+                                  style={{ alignSelf: 'flex-start' }}
+                                  onClick={() =>
+                                    rowCategory.open(
+                                      `Select category for '${name || ipn}'`,
+                                      part.lines
+                                    )
+                                  }
+                                >
+                                  Select category
+                                </Button>
+                              )}
                             {part.status !== 'skipped' &&
                               part.choices.includes('update') && (
                                 <PartDecisionSelect

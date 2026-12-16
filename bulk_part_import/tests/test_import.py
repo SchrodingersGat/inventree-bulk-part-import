@@ -63,6 +63,51 @@ class ImportTestCase(PlanTestCase):
         return [result["status"] for result in results]
 
 
+class CategoryRequiredTests(ImportTestCase):
+    """Tests for the default value of the 'Category Required' setting."""
+
+    category_required = True
+
+    def test_new_part(self):
+        """A new part needs a category, from either its row or the whole import."""
+        category = PartCategory.objects.create(name="Fasteners")
+        row = {"name": "Screw"}
+
+        plan = self.plan(row)
+        self.assertTrue(plan["category_required"])
+        self.assertEqual(self.codes(plan["parts"][0], "error"), ["category_required"])
+
+        # The server does not rely on the panel to check this
+        self.assertEqual(self.statuses(self.run_import(row)), ["changed"])
+        self.assertFalse(Part.objects.exists())
+
+        rows = [{**row, "category": "Fasteners"}, {"name": "Nut"}]
+        self.assertEqual(self.statuses(self.run_import(*rows)), ["created", "changed"])
+        self.assertEqual(
+            self.statuses(self.run_import(*rows, category=category.pk)),
+            ["unchanged", "created"],
+        )
+        self.assertEqual(category.parts.count(), 2)
+
+    def test_setting_changed(self):
+        """Approval is not valid if the setting is turned on after the review."""
+        row = {"name": "Screw"}
+        self.plugin.set_setting("CATEGORY_REQUIRED", False)
+        plan = self.plan(row)
+        self.assertEqual(plan["parts"][0]["status"], "ready")
+
+        self.plugin.set_setting("CATEGORY_REQUIRED", True)
+        results = self.run_import(row, plan=plan)
+        self.assertEqual(self.statuses(results), ["changed"])
+        self.assertFalse(Part.objects.exists())
+
+    def test_existing_part(self):
+        """An existing part can be updated, even if it has no category."""
+        Part.objects.create(name="Screw", description="Old")
+        results = self.run_import({"name": "Screw", "description": "New"})
+        self.assertEqual(self.statuses(results), ["updated"])
+
+
 class ImportTests(ImportTestCase):
     """Tests for saving parts."""
 

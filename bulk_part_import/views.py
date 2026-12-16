@@ -147,11 +147,14 @@ class PlanImportView(GenericAPIView):
 
     def get_options(self, request, data: dict) -> dict:
         """Return the options for the import planner."""
+        plugin = registry.get_plugin("bulk-part-import")
+
         return {
             "can": lambda model, permission: check_request_permission(
                 request, model, permission
             ),
             "category": data["category"],
+            "category_required": plugin.get_setting("CATEGORY_REQUIRED"),
             "manufacturers": data["manufacturers"],
             "suppliers": data["suppliers"],
             "part_decisions": {d["key"]: d for d in data.get("part_decisions", [])},

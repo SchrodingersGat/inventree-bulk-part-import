@@ -34,6 +34,12 @@ class BulkPartImport(SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenTreePlug
             "validator": [int, MinValueValidator(1), MaxValueValidator(10000)],
             "default": 2000,
         },
+        "CATEGORY_REQUIRED": {
+            "name": _("Category Required"),
+            "description": _("New parts cannot be imported without a category"),
+            "validator": bool,
+            "default": True,
+        },
         "CUSTOM_COLUMNS": {
             "name": _("Additional Column Names"),
             "description": _(

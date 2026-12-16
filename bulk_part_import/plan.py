@@ -129,6 +129,7 @@ class ImportPlanner:
         rows: List of {'line': int, 'data': {field: text}}
         can: Function which checks a permission, e.g. can(Part, 'add')
         category: The category for new parts, if the row does not provide one
+        category_required: New parts cannot be imported without a category
         manufacturers: Include manufacturer data
         suppliers: Include supplier data
         part_decisions: Decisions made by the user, for each part key
@@ -140,6 +141,7 @@ class ImportPlanner:
         rows: list[dict],
         can: Callable[[Any, str], bool],
         category: PartCategory | None = None,
+        category_required: bool = True,
         manufacturers: bool = True,
         suppliers: bool = True,
         part_decisions: dict[str, dict] | None = None,
@@ -149,6 +151,7 @@ class ImportPlanner:
         self.rows = rows
         self.can = can
         self.category = category
+        self.category_required = category_required
         self.manufacturers = manufacturers
         self.suppliers = suppliers
         self.part_decisions = part_decisions or {}
@@ -821,6 +824,14 @@ class ImportPlanner:
         name = item.data["category"]
 
         if not name:
+            if self.category_required and not self.category:
+                item.add_problem(
+                    "error",
+                    "category_required",
+                    _("A new part must have a category"),
+                    "category",
+                )
+
             return self.category
 
         matches = self.categories.get(name.casefold()) or self.categories.get(
@@ -1071,4 +1082,5 @@ class ImportPlanner:
             "parts": parts,
             "companies": list(self.companies.values()),
             "summary": summary,
+            "category_required": self.category_required,
         }

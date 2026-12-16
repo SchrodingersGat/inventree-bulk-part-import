@@ -1,4 +1,3 @@
-import { type InvenTreePluginContext, ModelType } from '@inventreedb/ui';
 import {
   Alert,
   Button,
@@ -8,9 +7,7 @@ import {
   Table,
   Text
 } from '@mantine/core';
-import { useState } from 'react';
 
-import { CATEGORY_URL } from './CategorySelect';
 import type { CategoryReference, PlannedPart } from './types';
 import { describeLines } from './utils';
 
@@ -25,41 +22,22 @@ interface InvalidCategory {
  * Correct each category which cannot be used, for every row at once.
  */
 export function CategoryReview({
-  context,
   parts,
   defaultCategory,
+  required,
   isUpdating,
+  onSelect,
   onReplace
 }: {
-  context: InvenTreePluginContext;
   parts: PlannedPart[];
   defaultCategory: CategoryReference | null;
+  // New parts cannot be imported without a category
+  required: boolean;
   isUpdating: (part: PlannedPart) => boolean;
+  onSelect: (title: string, lines: number[]) => void;
   // An empty category means that the default is used
   onReplace: (lines: number[], category: string) => void;
 }) {
-  const [selecting, setSelecting] = useState<InvalidCategory | null>(null);
-
-  const form = context.forms.create({
-    url: CATEGORY_URL,
-    title: `Select category to replace '${selecting?.name ?? ''}'`,
-    submitText: 'Select',
-    successMessage: null,
-    fields: {
-      category: {
-        model: ModelType.partcategory,
-        label: 'Category',
-        description: 'Used for every row with this category',
-        required: true
-      }
-    },
-    onFormSuccess: (response: { category: CategoryReference | null }) => {
-      if (selecting && response.category) {
-        onReplace(selecting.lines, response.category.pathstring);
-      }
-    }
-  });
-
   const categories = new Map<string, InvalidCategory>();
 
   for (const part of parts) {
@@ -90,7 +68,6 @@ export function CategoryReview({
 
   return (
     <Alert color='red' title={`Categories to fix: ${categories.size}`}>
-      {form.modal}
       <Stack gap='xs'>
         <Text size='sm'>
           Parts with these categories are not imported until this is fixed.
@@ -117,23 +94,27 @@ export function CategoryReview({
                         size='xs'
                         variant='default'
                         disabled={category.updating}
-                        onClick={() => {
-                          setSelecting(category);
-                          form.open();
-                        }}
+                        onClick={() =>
+                          onSelect(
+                            `Select category to replace '${category.name}'`,
+                            category.lines
+                          )
+                        }
                       >
                         Select category
                       </Button>
-                      <Button
-                        size='xs'
-                        variant='default'
-                        disabled={category.updating}
-                        onClick={() => onReplace(category.lines, '')}
-                      >
-                        {defaultCategory
-                          ? `Use '${defaultCategory.pathstring}'`
-                          : 'Use no category'}
-                      </Button>
+                      {(defaultCategory || !required) && (
+                        <Button
+                          size='xs'
+                          variant='default'
+                          disabled={category.updating}
+                          onClick={() => onReplace(category.lines, '')}
+                        >
+                          {defaultCategory
+                            ? `Use '${defaultCategory.pathstring}'`
+                            : 'Use no category'}
+                        </Button>
+                      )}
                     </Group>
                   </Table.Td>
                 </Table.Tr>

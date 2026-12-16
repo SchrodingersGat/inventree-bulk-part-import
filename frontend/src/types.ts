@@ -126,6 +126,8 @@ export interface ImportPlan {
     'create' | 'update' | 'none' | 'decision' | 'error' | 'skipped',
     number
   >;
+  // New parts cannot be imported without a category
+  category_required: boolean;
 }
 
 export interface PartDecision {
