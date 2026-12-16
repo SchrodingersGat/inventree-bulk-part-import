@@ -3,34 +3,21 @@ import {
   Button,
   Group,
   List,
-  Pagination,
   Select,
   Stack,
   Table,
   Text
 } from '@mantine/core';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo } from 'react';
 
 import type { Workbook, WorkbookColumn } from './types';
+import { describeLines } from './utils';
 
-const PAGE_SIZE = 50;
-const MAX_LINES_LISTED = 10;
+// The number of rows to display from each end of the workbook
+const PREVIEW_ROWS = 10;
 
 function columnName(column: WorkbookColumn): string {
   return column.header || `Column ${column.index + 1}`;
-}
-
-function describeLines(lines: number[]): string {
-  if (lines.length === 0) {
-    return '';
-  }
-
-  const listed = lines.slice(0, MAX_LINES_LISTED).join(', ');
-  const extra = lines.length - MAX_LINES_LISTED;
-
-  return `${lines.length === 1 ? 'Line' : 'Lines'} ${listed}${
-    extra > 0 ? ` and ${extra} more` : ''
-  }`;
 }
 
 /**
@@ -38,17 +25,18 @@ function describeLines(lines: number[]): string {
  */
 export function WorkbookPreview({
   workbook,
-  onReset
+  fields,
+  onFieldsChange,
+  onReset,
+  onContinue
 }: {
   workbook: Workbook;
+  // The selected field for each column
+  fields: (string | null)[];
+  onFieldsChange: (fields: (string | null)[]) => void;
   onReset: () => void;
+  onContinue: () => void;
 }) {
-  // The selected field for each column, starting with the suggestions
-  const [fields, setFields] = useState<(string | null)[]>(() =>
-    workbook.columns.map((column) => column.field)
-  );
-  const [page, setPage] = useState<number>(1);
-
   const options = useMemo(
     () => workbook.fields.map(({ key, label }) => ({ value: key, label })),
     [workbook]
@@ -61,8 +49,8 @@ export function WorkbookPreview({
 
   // Each field can only be used once, so selecting it here clears any other column
   const selectField = (index: number, field: string | null) => {
-    setFields((current) =>
-      current.map((value, idx) => {
+    onFieldsChange(
+      fields.map((value, idx) => {
         if (idx === index) {
           return field;
         }
@@ -79,7 +67,9 @@ export function WorkbookPreview({
   // Some warnings depend on the selected fields, so update these as they change
   const warnings: { key: string; message: string }[] = [];
 
-  if (!fields.includes('name') && !fields.includes('ipn')) {
+  const hasIdentifier = fields.includes('name') || fields.includes('ipn');
+
+  if (!hasIdentifier) {
     warnings.push({
       key: 'no_identifier',
       message: 'Select the column which holds the part name or IPN'
@@ -116,8 +106,14 @@ export function WorkbookPreview({
   }
 
   const mappedCount = fields.filter(Boolean).length;
-  const pageCount = Math.ceil(workbook.rows.length / PAGE_SIZE);
-  const rows = workbook.rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const hiddenCount = Math.max(0, workbook.rows.length - 2 * PREVIEW_ROWS);
+  const rows =
+    hiddenCount > 0
+      ? [
+          ...workbook.rows.slice(0, PREVIEW_ROWS),
+          ...workbook.rows.slice(-PREVIEW_ROWS)
+        ]
+      : workbook.rows;
 
   return (
     <Stack gap='sm'>
@@ -130,14 +126,22 @@ export function WorkbookPreview({
             {workbook.columns.length} columns selected
           </Text>
         </Stack>
-        <Button variant='default' onClick={onReset}>
-          Choose another file
-        </Button>
+        <Group gap='xs'>
+          <Button variant='default' onClick={onReset}>
+            Choose another file
+          </Button>
+          <Button
+            onClick={onContinue}
+            disabled={!hasIdentifier || workbook.rows.length === 0}
+          >
+            Review changes
+          </Button>
+        </Group>
       </Group>
 
       <Alert color='blue' title='Preview only'>
-        Check the field selected for each column. Nothing has been saved to
-        InvenTree, and creating parts is not available yet.
+        Check the field selected for each column, then review the changes.
+        Nothing has been saved to InvenTree.
       </Alert>
 
       {warnings.length > 0 && (
@@ -177,36 +181,42 @@ export function WorkbookPreview({
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {rows.map((row) => (
-              <Table.Tr key={row.line}>
-                <Table.Td c='dimmed'>{row.line}</Table.Td>
-                {row.values.map((value, idx) => {
-                  const converted =
-                    isIdentifier(idx) && convertedLines[idx].has(row.line);
-
-                  return (
-                    <Table.Td
-                      key={idx}
-                      c={fields[idx] ? undefined : 'dimmed'}
-                      bg={
-                        converted
-                          ? 'var(--mantine-color-yellow-light)'
-                          : undefined
-                      }
-                    >
-                      {value}
+            {rows.map((row, position) => (
+              <Fragment key={row.line}>
+                {hiddenCount > 0 && position === PREVIEW_ROWS && (
+                  <Table.Tr>
+                    <Table.Td colSpan={workbook.columns.length + 1} c='dimmed'>
+                      {hiddenCount} more {hiddenCount === 1 ? 'row' : 'rows'}{' '}
+                      not shown
                     </Table.Td>
-                  );
-                })}
-              </Table.Tr>
+                  </Table.Tr>
+                )}
+                <Table.Tr>
+                  <Table.Td c='dimmed'>{row.line}</Table.Td>
+                  {row.values.map((value, idx) => {
+                    const converted =
+                      isIdentifier(idx) && convertedLines[idx].has(row.line);
+
+                    return (
+                      <Table.Td
+                        key={idx}
+                        c={fields[idx] ? undefined : 'dimmed'}
+                        bg={
+                          converted
+                            ? 'var(--mantine-color-yellow-light)'
+                            : undefined
+                        }
+                      >
+                        {value}
+                      </Table.Td>
+                    );
+                  })}
+                </Table.Tr>
+              </Fragment>
             ))}
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
-
-      {pageCount > 1 && (
-        <Pagination total={pageCount} value={page} onChange={setPage} />
-      )}
     </Stack>
   );
 }

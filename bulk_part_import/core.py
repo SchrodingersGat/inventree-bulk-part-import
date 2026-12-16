@@ -48,9 +48,13 @@ class BulkPartImport(SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenTreePlug
         """Return the URLs defined by this plugin."""
         from django.urls import path
 
-        from .views import ParseWorkbookView
+        from .views import ParseWorkbookView, PlanImportView, SelectCategoryView
 
-        return [path("parse/", ParseWorkbookView.as_view(), name="parse")]
+        return [
+            path("parse/", ParseWorkbookView.as_view(), name="parse"),
+            path("category/", SelectCategoryView.as_view(), name="category"),
+            path("plan/", PlanImportView.as_view(), name="plan"),
+        ]
 
     def get_ui_panels(self, request, context: dict, **kwargs):
         """Return the import panel, for the parts page and each part category page."""

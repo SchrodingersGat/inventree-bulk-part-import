@@ -2,10 +2,12 @@ import {
   checkPluginVersion,
   type InvenTreePluginContext
 } from '@inventreedb/ui';
-import { Alert, Stack } from '@mantine/core';
-import { useState } from 'react';
+import { Alert, Stack, Stepper } from '@mantine/core';
+import { type ReactNode, useState } from 'react';
 
-import type { Workbook } from './types';
+import { PlanReview } from './PlanReview';
+import type { ReviewState, Workbook } from './types';
+import { getErrorMessage } from './utils';
 import { WorkbookDropzone } from './WorkbookDropzone';
 import { WorkbookPreview } from './WorkbookPreview';
 
@@ -14,26 +16,28 @@ const PARSE_URL = '/plugin/bulk-part-import/parse/';
 // Large workbooks take longer to read than the default timeout allows
 const PARSE_TIMEOUT = 90 * 1000;
 
+const STEP_FILE = 0;
+const STEP_COLUMNS = 1;
+const STEP_REVIEW = 2;
+
 /**
- * Extract a message from a failed request.
+ * Start a new review. New parts are added to the category being viewed.
  */
-function getErrorMessage(error: any): string {
-  const data = error?.response?.data;
-  const message = data?.file ?? data?.detail ?? data?.non_field_errors;
+function createReview(context: InvenTreePluginContext): ReviewState {
+  const category = context.instance;
+  const valid = category?.pk && category?.pathstring && !category?.structural;
 
-  if (message) {
-    return Array.isArray(message) ? message.join(' ') : String(message);
-  }
-
-  if (error?.response?.status === 413) {
-    return 'The file is larger than the server allows';
-  }
-
-  if (error?.code === 'ECONNABORTED') {
-    return 'The server took too long to read the file';
-  }
-
-  return 'The file could not be read by the server';
+  return {
+    category: valid
+      ? { pk: category.pk, pathstring: category.pathstring }
+      : null,
+    manufacturers: true,
+    suppliers: true,
+    edits: {},
+    removed: [],
+    parts: {},
+    companies: {}
+  };
 }
 
 /**
@@ -41,6 +45,11 @@ function getErrorMessage(error: any): string {
  */
 function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
   const [workbook, setWorkbook] = useState<Workbook | null>(null);
+  const [fields, setFields] = useState<(string | null)[]>([]);
+  const [reviewing, setReviewing] = useState<boolean>(false);
+  const [review, setReview] = useState<ReviewState>(() =>
+    createReview(context)
+  );
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,28 +70,90 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
         headers: { 'Content-Type': 'multipart/form-data' },
         timeout: PARSE_TIMEOUT
       });
-      setWorkbook(response.data);
+      const loaded: Workbook = response.data;
+      setFields(loaded.columns.map((column) => column.field));
+      setReview(createReview(context));
+      setReviewing(false);
+      setWorkbook(loaded);
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(
+        getErrorMessage(err, 'The file could not be read by the server')
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  if (workbook) {
-    return (
-      <WorkbookPreview workbook={workbook} onReset={() => setWorkbook(null)} />
+  let step = STEP_FILE;
+  let content: ReactNode;
+
+  if (workbook && reviewing) {
+    step = STEP_REVIEW;
+    content = (
+      <PlanReview
+        context={context}
+        workbook={workbook}
+        fields={fields}
+        review={review}
+        onReviewChange={setReview}
+        onBack={() => setReviewing(false)}
+      />
+    );
+  } else if (workbook) {
+    step = STEP_COLUMNS;
+    content = (
+      <WorkbookPreview
+        workbook={workbook}
+        fields={fields}
+        onFieldsChange={setFields}
+        onReset={() => setWorkbook(null)}
+        onContinue={() => setReviewing(true)}
+      />
+    );
+  } else {
+    content = (
+      <>
+        {error && (
+          <Alert color='red' title='Could not read the workbook'>
+            {error}
+          </Alert>
+        )}
+        <WorkbookDropzone loading={loading} onFiles={loadFiles} />
+      </>
     );
   }
 
   return (
-    <Stack gap='sm'>
-      {error && (
-        <Alert color='red' title='Could not read the workbook'>
-          {error}
-        </Alert>
-      )}
-      <WorkbookDropzone loading={loading} onFiles={loadFiles} />
+    <Stack gap='md'>
+      <Stepper
+        active={step}
+        size='xs'
+        aria-label='Import progress'
+        onStepClick={() => setReviewing(false)}
+      >
+        {/* Going back to the first step would discard the workbook */}
+        <Stepper.Step
+          label='Choose file'
+          description='Add a workbook'
+          allowStepSelect={false}
+        />
+        <Stepper.Step
+          label='Select columns'
+          description='Match columns to fields'
+          allowStepSelect={step === STEP_REVIEW}
+        />
+        <Stepper.Step
+          label='Review changes'
+          description='Check each part'
+          allowStepSelect={false}
+        />
+        <Stepper.Step
+          label='Import'
+          description='Not available yet'
+          allowStepSelect={false}
+        />
+      </Stepper>
+      {content}
     </Stack>
   );
 }

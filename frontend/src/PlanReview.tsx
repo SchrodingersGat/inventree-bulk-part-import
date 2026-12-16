@@ -1,0 +1,573 @@
+import type { InvenTreePluginContext } from '@inventreedb/ui';
+import {
+  Alert,
+  Badge,
+  Button,
+  Group,
+  Loader,
+  Pagination,
+  SegmentedControl,
+  Select,
+  Stack,
+  Switch,
+  Table,
+  Text
+} from '@mantine/core';
+import { useEffect, useMemo, useState } from 'react';
+
+import { CategorySelect } from './CategorySelect';
+import { CompanyReview } from './CompanyReview';
+import { EditRowsModal } from './EditRowsModal';
+import type {
+  ExistingPart,
+  ImportPlan,
+  PartDecision,
+  PlannedPart,
+  PlanRow,
+  ReviewState,
+  Workbook
+} from './types';
+import { describeLines, getErrorMessage } from './utils';
+
+const PLAN_URL = '/plugin/bulk-part-import/plan/';
+const PLAN_TIMEOUT = 90 * 1000;
+const PAGE_SIZE = 50;
+
+type Category = keyof ImportPlan['summary'];
+
+const CATEGORIES: Record<Category, { label: string; color: string }> = {
+  decision: { label: 'Needs a decision', color: 'orange' },
+  error: { label: 'Has errors', color: 'red' },
+  create: { label: 'Create', color: 'green' },
+  update: { label: 'Update', color: 'blue' },
+  none: { label: 'No change', color: 'gray' },
+  skipped: { label: 'Skipped', color: 'gray' }
+};
+
+const PROBLEM_COLORS = {
+  error: 'red',
+  decision: 'orange',
+  warning: 'yellow.8'
+};
+
+function countRows(count: number): string {
+  return count === 1 ? '1 row' : `${count} rows`;
+}
+
+function getCategory(part: PlannedPart): Category {
+  return part.status === 'ready' ? (part.action as Category) : part.status;
+}
+
+function describePart(part: ExistingPart): string {
+  const name = [part.IPN, part.name].filter(Boolean).join(' | ');
+  const revision = part.revision ? `revision ${part.revision}` : 'no revision';
+
+  return `${name} (${revision}${part.active ? '' : ', inactive'}, #${part.pk})`;
+}
+
+function formatValue(value: string | boolean): string {
+  if (typeof value === 'boolean') {
+    return value ? 'Yes' : 'No';
+  }
+
+  return value || '(blank)';
+}
+
+/**
+ * Choose what to do with a part which may already exist.
+ */
+function PartDecisionSelect({
+  part,
+  decision,
+  onDecide
+}: {
+  part: PlannedPart;
+  decision?: PartDecision;
+  onDecide: (decision: PartDecision | null) => void;
+}) {
+  const options = part.candidates.map((candidate) => ({
+    value: String(candidate.pk),
+    label: `Same as ${describePart(candidate)}`
+  }));
+
+  if (part.choices.includes('create')) {
+    options.push({ value: 'create', label: 'Create a new part' });
+  }
+
+  // A decision is ignored by the server if it no longer applies
+  const applied = part.action ? decision : undefined;
+
+  return (
+    <Select
+      size='xs'
+      aria-label={`Decision for ${part.data.name || part.data.ipn}`}
+      placeholder='Select what to do'
+      data={options}
+      value={
+        applied?.action === 'update'
+          ? String(applied.part)
+          : (applied?.action ?? null)
+      }
+      onChange={(value) => {
+        if (!value) {
+          onDecide(null);
+        } else if (value === 'create') {
+          onDecide({ action: 'create' });
+        } else {
+          onDecide({ action: 'update', part: Number(value) });
+        }
+      }}
+      clearable
+    />
+  );
+}
+
+/**
+ * List what will happen to a single part.
+ */
+function PartChanges({
+  part,
+  labels
+}: {
+  part: PlannedPart;
+  labels: Record<string, string>;
+}) {
+  if (part.action === 'skip') {
+    return null;
+  }
+
+  return (
+    <Stack gap={2}>
+      {part.part && (
+        <Text size='xs' c='dimmed'>
+          Existing part: {describePart(part.part)}
+        </Text>
+      )}
+      {part.action === 'create' && (
+        <Text size='sm'>
+          New part in {part.data.category ?? 'no category'}
+          {part.data.description && `: ${part.data.description}`}
+        </Text>
+      )}
+      {part.changes.map((change) => (
+        <Text key={change.field} size='sm'>
+          {labels[change.field] ?? change.field}:{' '}
+          <Text span c='dimmed' td='line-through'>
+            {formatValue(change.old)}
+          </Text>{' '}
+          {formatValue(change.new)}
+        </Text>
+      ))}
+      {part.manufacturer_parts
+        .filter(({ action }) => action !== 'none')
+        .map(({ manufacturer, MPN }) => (
+          <Text key={`${manufacturer}-${MPN}`} size='sm'>
+            New manufacturer part: {manufacturer}, {MPN}
+          </Text>
+        ))}
+      {part.supplier_parts
+        .filter(({ action }) => action !== 'none')
+        .map(({ supplier, SKU, action }) => (
+          <Text key={`${supplier}-${SKU}`} size='sm'>
+            {action === 'link'
+              ? 'Link supplier part to its manufacturer part'
+              : 'New supplier part'}
+            : {supplier}, {SKU}
+          </Text>
+        ))}
+      {part.problems.map((problem, index) => (
+        <Text key={index} size='sm' c={PROBLEM_COLORS[problem.level]}>
+          {problem.field && `${labels[problem.field] ?? problem.field}: `}
+          {problem.message}
+        </Text>
+      ))}
+    </Stack>
+  );
+}
+
+/**
+ * Review what would be created and updated, before anything is saved.
+ */
+export function PlanReview({
+  context,
+  workbook,
+  fields,
+  review,
+  onReviewChange,
+  onBack
+}: {
+  context: InvenTreePluginContext;
+  workbook: Workbook;
+  fields: (string | null)[];
+  review: ReviewState;
+  onReviewChange: (update: (current: ReviewState) => ReviewState) => void;
+  onBack: () => void;
+}) {
+  const [plan, setPlan] = useState<ImportPlan | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState<number>(0);
+  const [filter, setFilter] = useState<string>('all');
+  const [page, setPage] = useState<number>(1);
+  const [editing, setEditing] = useState<PlanRow[] | null>(null);
+
+  const update = (changes: Partial<ReviewState>) =>
+    onReviewChange((current) => ({ ...current, ...changes }));
+
+  const labels = useMemo(
+    () => Object.fromEntries(workbook.fields.map((f) => [f.key, f.label])),
+    [workbook]
+  );
+
+  // Apply the selected columns, and any changes made by the user
+  const rows: PlanRow[] = useMemo(() => {
+    const removed = new Set(review.removed);
+
+    return workbook.rows
+      .filter(({ line }) => !removed.has(line))
+      .map(({ line, values }) => {
+        const data: Record<string, string> = {};
+
+        fields.forEach((field, index) => {
+          if (field && values[index]) {
+            data[field] = values[index];
+          }
+        });
+
+        return { line, data: { ...data, ...review.edits[line] } };
+      });
+  }, [workbook, fields, review.removed, review.edits]);
+
+  useEffect(() => {
+    if (rows.length === 0) {
+      setPlan(null);
+      setLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+
+    setLoading(true);
+    setError(null);
+
+    context.api
+      .post(
+        PLAN_URL,
+        {
+          rows,
+          category: review.category?.pk ?? null,
+          manufacturers: review.manufacturers,
+          suppliers: review.suppliers,
+          part_decisions: Object.entries(review.parts).map(
+            ([key, decision]) => ({ key, ...decision })
+          ),
+          company_decisions: Object.entries(review.companies).map(
+            ([key, decision]) => ({ key, ...decision })
+          )
+        },
+        { timeout: PLAN_TIMEOUT, signal: controller.signal }
+      )
+      .then((response) => {
+        setPlan(response.data);
+        setLoading(false);
+      })
+      .catch((err) => {
+        // A newer request has replaced this one
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        // Do not leave an outdated plan on the screen
+        setPlan(null);
+        setError(getErrorMessage(err, 'The server could not check the rows'));
+        setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [
+    context.api,
+    attempt,
+    rows,
+    review.category,
+    review.manufacturers,
+    review.suppliers,
+    review.parts,
+    review.companies
+  ]);
+
+  const decidePart = (key: string, decision: PartDecision | null) =>
+    onReviewChange((current) => {
+      const { [key]: _removed, ...parts } = current.parts;
+      return {
+        ...current,
+        parts: decision ? { ...parts, [key]: decision } : parts
+      };
+    });
+
+  const visible = (plan?.parts ?? []).filter(
+    (part) => filter === 'all' || getCategory(part) === filter
+  );
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+
+  return (
+    <Stack gap='sm'>
+      <Group justify='space-between'>
+        <Stack gap={0}>
+          <Group gap='xs'>
+            <Text fw={600}>Review changes</Text>
+            {loading && <Loader size='xs' aria-label='Checking rows' />}
+          </Group>
+          <Text size='sm' c='dimmed'>
+            {workbook.filename}: {countRows(rows.length)}
+          </Text>
+        </Stack>
+        <Button variant='default' onClick={onBack}>
+          Back to columns
+        </Button>
+      </Group>
+
+      <Alert color='blue' title='Preview only'>
+        This is what the import would do. Nothing has been saved to InvenTree,
+        and importing is not available yet. Your changes here are lost if you
+        leave this page.
+      </Alert>
+
+      <Group align='flex-end' gap='xl'>
+        <CategorySelect
+          context={context}
+          value={review.category}
+          onChange={(category) => update({ category })}
+        />
+        <Switch
+          label='Manufacturer data'
+          checked={review.manufacturers}
+          onChange={(event) =>
+            update({ manufacturers: event.currentTarget.checked })
+          }
+        />
+        <Switch
+          label='Supplier data'
+          checked={review.suppliers}
+          onChange={(event) =>
+            update({ suppliers: event.currentTarget.checked })
+          }
+        />
+      </Group>
+
+      {error && (
+        <Alert color='red' title='Could not check the rows'>
+          <Stack gap='xs' align='flex-start'>
+            {error}
+            <Button
+              size='xs'
+              variant='default'
+              onClick={() => setAttempt((current) => current + 1)}
+            >
+              Try again
+            </Button>
+          </Stack>
+        </Alert>
+      )}
+
+      {review.removed.length > 0 && (
+        <Group gap='xs'>
+          <Text size='sm' c='dimmed'>
+            {countRows(review.removed.length)} removed
+          </Text>
+          <Button
+            size='compact-xs'
+            variant='subtle'
+            onClick={() => update({ removed: [] })}
+          >
+            Restore
+          </Button>
+        </Group>
+      )}
+
+      {plan && (
+        <>
+          <CompanyReview
+            companies={plan.companies}
+            decisions={review.companies}
+            onDecide={(key, decision) =>
+              onReviewChange((current) => {
+                const { [key]: _removed, ...companies } = current.companies;
+                return {
+                  ...current,
+                  companies: decision
+                    ? { ...companies, [key]: decision }
+                    : companies
+                };
+              })
+            }
+          />
+
+          <SegmentedControl
+            aria-label='Filter parts'
+            value={filter}
+            onChange={(value) => {
+              setFilter(value);
+              setPage(1);
+            }}
+            data={[
+              { value: 'all', label: `All (${plan.parts.length})` },
+              ...Object.entries(CATEGORIES).map(([value, { label }]) => ({
+                value,
+                label: `${label} (${plan.summary[value as Category]})`
+              }))
+            ]}
+          />
+
+          <Table.ScrollContainer minWidth={800}>
+            <Table striped withTableBorder verticalSpacing='xs'>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Line</Table.Th>
+                  <Table.Th>Status</Table.Th>
+                  <Table.Th>Part</Table.Th>
+                  <Table.Th>What will happen</Table.Th>
+                  <Table.Th />
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {visible
+                  .slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+                  .map((part) => {
+                    const { label, color } = CATEGORIES[getCategory(part)];
+                    const { ipn, name, revision } = part.data;
+
+                    return (
+                      <Table.Tr key={part.key}>
+                        <Table.Td c='dimmed' title={describeLines(part.lines)}>
+                          {part.lines.slice(0, 3).join(', ')}
+                          {part.lines.length > 3 && '...'}
+                        </Table.Td>
+                        <Table.Td>
+                          <Badge
+                            color={color}
+                            variant='light'
+                            miw='max-content'
+                          >
+                            {label}
+                          </Badge>
+                        </Table.Td>
+                        <Table.Td maw={300} style={{ wordBreak: 'break-word' }}>
+                          <Text size='sm' fw={600}>
+                            {ipn || name || '(no name)'}
+                          </Text>
+                          <Text size='xs' c='dimmed'>
+                            {[ipn && name, revision && `Revision ${revision}`]
+                              .filter(Boolean)
+                              .join(', ')}
+                          </Text>
+                        </Table.Td>
+                        <Table.Td
+                          miw={300}
+                          style={{ overflowWrap: 'anywhere' }}
+                        >
+                          <Stack gap={4}>
+                            <PartChanges part={part} labels={labels} />
+                            {part.status !== 'skipped' &&
+                              part.choices.includes('update') && (
+                                <PartDecisionSelect
+                                  part={part}
+                                  decision={review.parts[part.key]}
+                                  onDecide={(decision) =>
+                                    decidePart(part.key, decision)
+                                  }
+                                />
+                              )}
+                          </Stack>
+                        </Table.Td>
+                        <Table.Td>
+                          <Group gap='xs' justify='flex-end' wrap='nowrap'>
+                            {part.status === 'skipped' ? (
+                              <Button
+                                size='xs'
+                                variant='default'
+                                onClick={() => decidePart(part.key, null)}
+                              >
+                                Include
+                              </Button>
+                            ) : (
+                              <>
+                                <Button
+                                  size='xs'
+                                  variant='default'
+                                  onClick={() =>
+                                    setEditing(
+                                      rows.filter(({ line }) =>
+                                        part.lines.includes(line)
+                                      )
+                                    )
+                                  }
+                                >
+                                  Edit
+                                </Button>
+                                <Button
+                                  size='xs'
+                                  variant='default'
+                                  onClick={() =>
+                                    decidePart(part.key, { action: 'skip' })
+                                  }
+                                >
+                                  Skip
+                                </Button>
+                              </>
+                            )}
+                            <Button
+                              size='xs'
+                              variant='subtle'
+                              color='red'
+                              onClick={() =>
+                                onReviewChange((current) => ({
+                                  ...current,
+                                  removed: [...current.removed, ...part.lines]
+                                }))
+                              }
+                            >
+                              Remove
+                            </Button>
+                          </Group>
+                        </Table.Td>
+                      </Table.Tr>
+                    );
+                  })}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+
+          {visible.length === 0 && (
+            <Text size='sm' c='dimmed'>
+              No parts to show
+            </Text>
+          )}
+
+          {pageCount > 1 && (
+            <Pagination
+              total={pageCount}
+              value={currentPage}
+              onChange={setPage}
+            />
+          )}
+        </>
+      )}
+
+      {editing && (
+        <EditRowsModal
+          rows={editing}
+          fields={workbook.fields}
+          onClose={() => setEditing(null)}
+          onSave={(edits) => {
+            onReviewChange((current) => ({
+              ...current,
+              edits: { ...current.edits, ...edits }
+            }));
+            setEditing(null);
+          }}
+        />
+      )}
+    </Stack>
+  );
+}

@@ -33,3 +33,120 @@ export interface Workbook {
   rows: WorkbookRow[];
   warnings: WorkbookWarning[];
 }
+
+// Types for the 'plan' endpoint
+
+export type RowData = Record<string, string>;
+
+export interface PlanRow {
+  line: number;
+  data: RowData;
+}
+
+export interface ExistingPart {
+  pk: number;
+  IPN: string;
+  name: string;
+  revision: string;
+  description: string;
+  active: boolean;
+}
+
+export interface PlanProblem {
+  level: 'error' | 'decision' | 'warning';
+  code: string;
+  message: string;
+  field: string | null;
+}
+
+export interface PlanChange {
+  field: string;
+  old: string | boolean;
+  new: string | boolean;
+}
+
+export type PartAction = 'create' | 'update' | 'skip';
+
+export interface PlannedPart {
+  key: string;
+  lines: number[];
+  status: 'ready' | 'decision' | 'error' | 'skipped';
+  action: PartAction | 'none' | null;
+  data: {
+    ipn: string;
+    name: string;
+    revision: string;
+    description: string | null;
+    category: string | null;
+  };
+  part: ExistingPart | null;
+  candidates: ExistingPart[];
+  choices: PartAction[];
+  changes: PlanChange[];
+  manufacturer_parts: {
+    manufacturer: string;
+    MPN: string;
+    action: 'create' | 'none';
+  }[];
+  supplier_parts: {
+    supplier: string;
+    SKU: string;
+    action: 'create' | 'link' | 'none';
+  }[];
+  problems: PlanProblem[];
+  fingerprint: string;
+}
+
+export interface CompanyReference {
+  pk: number;
+  name: string;
+}
+
+export interface PlannedCompany {
+  key: string;
+  name: string;
+  roles: string[];
+  lines: number[];
+  status: 'ready' | 'decision' | 'error' | 'skipped';
+  action: 'use' | 'create' | 'skip' | null;
+  company: CompanyReference | null;
+  matches: CompanyReference[];
+  new_roles: string[];
+  can_create: boolean;
+  message: string;
+}
+
+export interface ImportPlan {
+  parts: PlannedPart[];
+  companies: PlannedCompany[];
+  summary: Record<
+    'create' | 'update' | 'none' | 'decision' | 'error' | 'skipped',
+    number
+  >;
+}
+
+export interface PartDecision {
+  action: PartAction;
+  part?: number;
+}
+
+export interface CompanyDecision {
+  action: 'use' | 'create' | 'skip';
+  company?: number;
+}
+
+export interface CategoryReference {
+  pk: number;
+  pathstring: string;
+}
+
+// Everything which the user has changed while reviewing the import
+export interface ReviewState {
+  category: CategoryReference | null;
+  manufacturers: boolean;
+  suppliers: boolean;
+  edits: Record<number, RowData>;
+  removed: number[];
+  parts: Record<string, PartDecision>;
+  companies: Record<string, CompanyDecision>;
+}

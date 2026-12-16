@@ -2,17 +2,24 @@
 
 from common.settings import get_global_setting
 from django.utils.translation import gettext_lazy as _
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from plugin import registry
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import GenericAPIView
-from rest_framework.parsers import MultiPartParser
+from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from .columns import parse_custom_columns
 from .parse import parse_workbook
-from .permissions import PartImportPermission
-from .serializers import ParseRequestSerializer, ParseResponseSerializer
+from .permissions import PartImportPermission, check_request_permission
+from .plan import ImportPlanner
+from .serializers import (
+    CategorySerializer,
+    ParseRequestSerializer,
+    ParseResponseSerializer,
+    PlanRequestSerializer,
+)
 from .workbook import WorkbookError
 
 
@@ -57,3 +64,69 @@ class ParseWorkbookView(GenericAPIView):
             raise ValidationError({"file": exc.args[0]})
 
         return Response(result)
+
+
+class SelectCategoryView(GenericAPIView):
+    """Check the category which is selected for new parts.
+
+    This provides the category form in the panel. No changes are made to the database.
+    """
+
+    permission_classes = [PartImportPermission]
+    parser_classes = [JSONParser]
+    serializer_class = CategorySerializer
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    def post(self, request, *args, **kwargs):
+        """Return the details of the selected category."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        category = serializer.validated_data["category"]
+
+        return Response({
+            "category": {"pk": category.pk, "pathstring": category.pathstring}
+            if category
+            else None
+        })
+
+
+class PlanImportView(GenericAPIView):
+    """Compare rows with the existing records, and return what an import would do.
+
+    No changes are made to the database.
+    """
+
+    permission_classes = [PartImportPermission]
+    parser_classes = [JSONParser]
+    serializer_class = PlanRequestSerializer
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    def post(self, request, *args, **kwargs):
+        """Plan the import."""
+        plugin = registry.get_plugin("bulk-part-import")
+        max_rows = int(plugin.get_setting("MAX_ROWS"))
+        rows = request.data.get("rows") if isinstance(request.data, dict) else None
+
+        # Check this first, to avoid validating a huge number of rows
+        if isinstance(rows, list) and len(rows) > max_rows:
+            raise ValidationError({
+                "rows": _("There are more than %(limit)s rows") % {"limit": max_rows}
+            })
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        planner = ImportPlanner(
+            rows=data["rows"],
+            can=lambda model, permission: check_request_permission(
+                request, model, permission
+            ),
+            category=data["category"],
+            manufacturers=data["manufacturers"],
+            suppliers=data["suppliers"],
+            part_decisions={d["key"]: d for d in data.get("part_decisions", [])},
+            company_decisions={d["key"]: d for d in data.get("company_decisions", [])},
+        )
+
+        return Response(planner.build())
