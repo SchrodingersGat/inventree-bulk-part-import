@@ -34,11 +34,15 @@ The review lists each part which would be created or updated:
 - Parts are matched by IPN (or by name, if there is no IPN) and revision. If the match is not certain, you must choose what to do.
 - For an existing part, only the description and the assembly flag are updated. A blank cell never clears a value.
 - Each new company must be confirmed individually, replaced with an existing company, or left out. A company which was matched by name can also be replaced.
-- If a category does not exist, the row is flagged and the category selected for new parts is used.
+- If a category does not exist, or cannot contain parts, it must be corrected before those parts can be imported. A row with no category uses the category selected for new parts.
 
 Rows can be edited, skipped or removed. The workbook itself is not changed, and the review is lost if you leave the page.
 
-The panel only displays a preview so far. It does not create or change any parts.
+Press **Import** to save the parts which are ready. Parts with errors or open questions are not imported, and stay in the review until they are resolved.
+
+Each part is saved separately, along with its manufacturer and supplier parts. If anything fails, nothing is saved for that part and the others continue. If a record was changed by somebody else after the review, the part has to be checked again. Importing the same workbook again does not create duplicates.
+
+Keep the page open until the import has finished. It takes a few minutes for 2000 parts. Images and attachments are not supported yet.
 
 Workbooks can also be read via the API:
 
@@ -58,6 +62,14 @@ The response contains the rows, a suggested field for each column, and any warni
 ```
 
 Each part and company in the response has a `key`, which is used to send a decision.
+
+`POST /plugin/bulk-part-import/import/` saves up to 25 parts. It takes the same data as `plan/`, along with the parts which are approved:
+
+```json
+{"approved": [{"key": "...", "fingerprint": "..."}]}
+```
+
+The `fingerprint` is provided by `plan/`. The plan is calculated again before each part is saved, and the part is not saved if it is different. The response contains a `status` for each part: `created`, `updated`, `unchanged`, `changed` (check it again) or `failed`. To create a company which is used by more than one request, include its `roles` in the company decision.
 
 Only the active sheet of an Excel file is read. The first row which is not blank must contain the column names.
 

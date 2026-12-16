@@ -250,9 +250,13 @@ class ImportPlanner:
         self.categories = defaultdict(list)
 
         names = {
-            self.normalize_path(item.data["category"])
+            name
             for item in self.parts
             if item.data["category"]
+            for name in [
+                item.data["category"],
+                self.normalize_path(item.data["category"]),
+            ]
         }
 
         for category in match_text(PartCategory, "pathstring", names):
@@ -546,6 +550,12 @@ class ImportPlanner:
             )
         elif action == "create":
             entry["action"] = "create"
+
+            # The company may also have other roles, for parts which are not included
+            for role in decision.get("roles", []):
+                if role not in entry["roles"]:
+                    entry["roles"].append(role)
+
             entry["new_roles"] = list(entry["roles"])
 
             if not self.can(Company, "add"):
@@ -778,7 +788,9 @@ class ImportPlanner:
 
         category = self.find_category(item)
         item.values["category"] = category.pk if category else None
-        item.data["category"] = category.pathstring if category else None
+
+        if category:
+            item.data["category"] = category.pathstring
 
     def validate_part(self, item: PlannedPart, part: Part) -> None:
         """Run the validation checks which do not require the part to be saved."""
@@ -804,14 +816,16 @@ class ImportPlanner:
     def find_category(self, item: PlannedPart) -> PartCategory | None:
         """Find the category for a new part.
 
-        A category which cannot be used is flagged, and the default is used instead.
+        If the row has a category which cannot be used, the user must correct it.
         """
         name = item.data["category"]
 
         if not name:
             return self.category
 
-        matches = self.categories.get(self.normalize_path(name).casefold(), [])
+        matches = self.categories.get(name.casefold()) or self.categories.get(
+            self.normalize_path(name).casefold(), []
+        )
 
         if len(matches) == 1 and not matches[0].structural:
             return matches[0]
@@ -825,20 +839,11 @@ class ImportPlanner:
         else:
             message = _("Category '%(name)s' is structural, so cannot contain parts")
 
-        default = (
-            _("'%(category)s' will be used") % {"category": self.category.pathstring}
-            if self.category
-            else _("The part will have no category")
-        )
-
         item.add_problem(
-            "warning",
-            "category_not_used",
-            f"{message % {'name': name}}. {default}".replace("..", "."),
-            "category",
+            "error", "invalid_category", message % {"name": name}, "category"
         )
 
-        return self.category
+        return None
 
     def plan_update(self, item: PlannedPart, part: Part) -> None:
         """Plan the changes to an existing part. A blank value is never applied."""
@@ -1010,14 +1015,15 @@ class ImportPlanner:
         """Summarize everything which the user is asked to approve.
 
         This is compared at the time of import, in case the database has changed.
+        Each company is identified by name, as a new company is created by the first
+        part which uses it, and already exists when the others are imported.
         """
         company_parts = item.manufacturer_parts + item.supplier_parts
         companies = {
-            key: [
-                self.companies[key][name] for name in ["action", "company", "new_roles"]
-            ]
+            key: (self.companies[key]["company"] or self.companies[key])["name"]
             for key in {entry["company"] for entry in company_parts}
         }
+        companies = {key: name.strip().casefold() for key, name in companies.items()}
 
         content = [
             item.action,

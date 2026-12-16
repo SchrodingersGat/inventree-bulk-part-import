@@ -97,6 +97,11 @@ class CompanyDecisionSerializer(serializers.Serializer):
     key = serializers.CharField()
     action = serializers.ChoiceField(choices=["use", "create", "skip"])
     company = serializers.IntegerField(required=False, allow_null=True)
+    roles = serializers.ListField(
+        child=serializers.ChoiceField(choices=["manufacturer", "supplier"]),
+        required=False,
+        help_text=_("Every role of a new company, across the whole workbook"),
+    )
 
 
 class CategorySerializer(serializers.Serializer):
@@ -146,3 +151,28 @@ class PlanRequestSerializer(CategorySerializer):
             raise serializers.ValidationError(_("Each line number must be unique"))
 
         return rows
+
+
+class ApprovedPartSerializer(serializers.Serializer):
+    """A part which was approved by the user."""
+
+    key = serializers.CharField()
+    fingerprint = serializers.CharField()
+
+
+class ImportRequestSerializer(PlanRequestSerializer):
+    """Request to import parts which were approved by the user."""
+
+    # Each request must finish before the server times out
+    MAX_PARTS = 25
+
+    approved = serializers.ListField(
+        child=ApprovedPartSerializer(), allow_empty=False, max_length=MAX_PARTS
+    )
+
+    def validate_approved(self, approved):
+        """Check that each part is only provided once."""
+        if len({entry["key"] for entry in approved}) != len(approved):
+            raise serializers.ValidationError(_("Each part must be unique"))
+
+        return approved

@@ -15,9 +15,11 @@ import {
 } from '@mantine/core';
 import { useEffect, useMemo, useState } from 'react';
 
+import { CategoryReview } from './CategoryReview';
 import { CategorySelect } from './CategorySelect';
 import { CompanyReview } from './CompanyReview';
 import { EditRowsModal } from './EditRowsModal';
+import { getPlanOptions } from './importParts';
 import type {
   ExistingPart,
   ImportPlan,
@@ -197,7 +199,8 @@ export function PlanReview({
   fields,
   review,
   onReviewChange,
-  onBack
+  onBack,
+  onImport
 }: {
   context: InvenTreePluginContext;
   workbook: Workbook;
@@ -205,6 +208,7 @@ export function PlanReview({
   review: ReviewState;
   onReviewChange: (update: (current: ReviewState) => ReviewState) => void;
   onBack: () => void;
+  onImport: (plan: ImportPlan, parts: PlannedPart[], rows: PlanRow[]) => void;
 }) {
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   // The review which was used to create the current plan
@@ -226,10 +230,10 @@ export function PlanReview({
 
   // Apply the selected columns, and any changes made by the user
   const rows: PlanRow[] = useMemo(() => {
-    const removed = new Set(review.removed);
+    const excluded = new Set([...review.removed, ...review.imported]);
 
     return workbook.rows
-      .filter(({ line }) => !removed.has(line))
+      .filter(({ line }) => !excluded.has(line))
       .map(({ line, values }) => {
         const data: Record<string, string> = {};
 
@@ -241,7 +245,7 @@ export function PlanReview({
 
         return { line, data: { ...data, ...review.edits[line] } };
       });
-  }, [workbook, fields, review.removed, review.edits]);
+  }, [workbook, fields, review.removed, review.imported, review.edits]);
 
   useEffect(() => {
     if (rows.length === 0) {
@@ -259,10 +263,8 @@ export function PlanReview({
       .post(
         PLAN_URL,
         {
+          ...getPlanOptions(review),
           rows,
-          category: review.category?.pk ?? null,
-          manufacturers: review.manufacturers,
-          suppliers: review.suppliers,
           part_decisions: Object.entries(review.parts).map(
             ([key, decision]) => ({ key, ...decision })
           ),
@@ -304,8 +306,10 @@ export function PlanReview({
   const decidePart = (key: string, decision: PartDecision | null) =>
     onReviewChange((current) => {
       const { [key]: _removed, ...parts } = current.parts;
+      const { [key]: _failure, ...failures } = current.failures;
       return {
         ...current,
+        failures,
         parts: decision ? { ...parts, [key]: decision } : parts
       };
     });
@@ -318,6 +322,14 @@ export function PlanReview({
         review.edits[line] !== applied.edits[line] ||
         review.removed.includes(line) !== applied.removed.includes(line)
     );
+
+  // Parts with errors or open questions are left in the review
+  const importable = (plan?.parts ?? []).filter(
+    ({ status, action }) =>
+      status === 'ready' && (action === 'create' || action === 'update')
+  );
+  const importTotal =
+    importable.length + (plan ? plan.summary.decision + plan.summary.error : 0);
 
   const visible = (plan?.parts ?? []).filter(
     (part) => filter === 'all' || getCategory(part) === filter
@@ -337,15 +349,27 @@ export function PlanReview({
             {workbook.filename}: {countRows(rows.length)}
           </Text>
         </Stack>
-        <Button variant='default' onClick={onBack}>
-          Back to columns
-        </Button>
+        <Group gap='xs'>
+          <Button variant='default' onClick={onBack}>
+            Back to columns
+          </Button>
+          <Button
+            color='green'
+            // Only import what is currently shown to the user
+            disabled={loading || !plan || importable.length === 0}
+            onClick={() => plan && onImport(plan, importable, rows)}
+          >
+            {importable.length === importTotal
+              ? `Import ${importTotal} ${importTotal === 1 ? 'part' : 'parts'}`
+              : `Import ${importable.length} of ${importTotal} parts`}
+          </Button>
+        </Group>
       </Group>
 
-      <Alert color='blue' title='Preview only'>
-        This is what the import would do. Nothing has been saved to InvenTree,
-        and importing is not available yet. Your changes here are lost if you
-        leave this page.
+      <Alert color='blue' title='Check before importing'>
+        These rows have not been saved to InvenTree. Parts which have errors or
+        need a decision are not imported, and stay here until they are resolved.
+        Your changes here are lost if you leave this page.
       </Alert>
 
       <Group align='flex-end' gap='xl'>
@@ -400,8 +424,35 @@ export function PlanReview({
         </Group>
       )}
 
+      {!loading && rows.length === 0 && (
+        <Text size='sm' c='dimmed'>
+          There are no rows left to import.
+        </Text>
+      )}
+
       {plan && (
         <>
+          <CategoryReview
+            context={context}
+            parts={plan.parts}
+            defaultCategory={review.category}
+            isUpdating={isPartUpdating}
+            onReplace={(lines, category) =>
+              onReviewChange((current) => ({
+                ...current,
+                edits: {
+                  ...current.edits,
+                  ...Object.fromEntries(
+                    lines.map((line) => [
+                      line,
+                      { ...current.edits[line], category }
+                    ])
+                  )
+                }
+              }))
+            }
+          />
+
           <CompanyReview
             context={context}
             companies={plan.companies}
@@ -491,6 +542,11 @@ export function PlanReview({
                           style={{ overflowWrap: 'anywhere' }}
                         >
                           <Stack gap={4}>
+                            {review.failures[part.key] && (
+                              <Text size='sm' c='red' fw={600}>
+                                Not imported: {review.failures[part.key]}
+                              </Text>
+                            )}
                             <PartChanges part={part} labels={labels} />
                             {part.status !== 'skipped' &&
                               part.choices.includes('update') && (

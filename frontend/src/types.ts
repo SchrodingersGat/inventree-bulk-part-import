@@ -134,6 +134,8 @@ export interface PartDecision {
 export interface CompanyDecision {
   action: 'use' | 'create' | 'skip';
   company?: number;
+  // Every role of a new company, as it is created along with the first part
+  roles?: string[];
 }
 
 export interface CategoryReference {
@@ -148,6 +150,33 @@ export interface ReviewState {
   suppliers: boolean;
   edits: Record<number, RowData>;
   removed: number[];
+  // Lines which have been imported, so are no longer reviewed
+  imported: number[];
+  // The reason that each part could not be imported, if it was attempted
+  failures: Record<string, string>;
   parts: Record<string, PartDecision>;
   companies: Record<string, CompanyDecision>;
+}
+
+export interface ImportResult {
+  part: PlannedPart;
+  status:
+    | 'created'
+    | 'updated'
+    | 'unchanged'
+    | 'changed'
+    | 'failed'
+    | 'unknown';
+  pk: number | null;
+  message: string;
+}
+
+export interface ImportProgress {
+  total: number;
+  running: boolean;
+  stopping: boolean;
+  // Results for this attempt
+  results: ImportResult[];
+  // Set if the import ended early
+  error: string | null;
 }

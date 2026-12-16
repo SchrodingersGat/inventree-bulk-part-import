@@ -279,27 +279,28 @@ class PartPlanTests(PlanTestCase):
         self.assertEqual(self.plan_one(row)["action"], "update")
 
     def test_category(self):
-        """The category can be a path or a name, otherwise the default is used."""
+        """The category can be a path or a name. The default is only used if it is blank."""
         default = PartCategory.objects.create(name="Imported")
         parent = PartCategory.objects.create(name="Metal", structural=True)
         child = PartCategory.objects.create(name="Plates", parent=parent)
 
-        for name, expected, flagged in [
-            ("", default, False),
-            ("metal / plates", child, False),
-            ("Plates", child, False),
-            ("Missing", default, True),
-            ("Metal", default, True),
+        for name, expected in [
+            ("", default),
+            ("metal / plates", child),
+            ("Plates", child),
+            ("Missing", None),
+            ("Metal", None),
         ]:
             with self.subTest(name=name):
                 result = self.plan_one(
                     {"name": "New part", "category": name}, category=default.pk
                 )
-                self.assertEqual(result["data"]["category"], expected.pathstring)
-                self.assertEqual(
-                    "category_not_used" in self.codes(result, "warning"), flagged
-                )
-                self.assertEqual(result["status"], "ready")
+                if expected:
+                    self.assertEqual(result["data"]["category"], expected.pathstring)
+                    self.assertEqual(result["status"], "ready")
+                else:
+                    self.assertEqual(self.codes(result, "error"), ["invalid_category"])
+                    self.assertEqual(result["data"]["category"], name)
 
         self.plan({"name": "A"}, category=parent.pk, expected_code=400)
 

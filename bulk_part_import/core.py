@@ -49,6 +49,7 @@ class BulkPartImport(SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenTreePlug
         from django.urls import path
 
         from .views import (
+            ImportPartsView,
             ParseWorkbookView,
             PlanImportView,
             SelectCategoryView,
@@ -60,6 +61,7 @@ class BulkPartImport(SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenTreePlug
             path("category/", SelectCategoryView.as_view(), name="category"),
             path("company/", SelectCompanyView.as_view(), name="company"),
             path("plan/", PlanImportView.as_view(), name="plan"),
+            path("import/", ImportPartsView.as_view(), name="import"),
         ]
 
     def get_ui_panels(self, request, context: dict, **kwargs):

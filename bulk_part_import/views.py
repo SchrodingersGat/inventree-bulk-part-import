@@ -12,12 +12,14 @@ from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from .columns import parse_custom_columns
+from .importer import PartImporter
 from .parse import parse_workbook
 from .permissions import PartImportPermission, check_request_permission
 from .plan import ImportPlanner
 from .serializers import (
     CategorySerializer,
     CompanySerializer,
+    ImportRequestSerializer,
     ParseRequestSerializer,
     ParseResponseSerializer,
     PlanRequestSerializer,
@@ -126,9 +128,8 @@ class PlanImportView(GenericAPIView):
     parser_classes = [JSONParser]
     serializer_class = PlanRequestSerializer
 
-    @extend_schema(responses={200: OpenApiTypes.OBJECT})
-    def post(self, request, *args, **kwargs):
-        """Plan the import."""
+    def validate_request(self, request) -> dict:
+        """Check the request, and return the validated data."""
         plugin = registry.get_plugin("bulk-part-import")
         max_rows = int(plugin.get_setting("MAX_ROWS"))
         rows = request.data.get("rows") if isinstance(request.data, dict) else None
@@ -141,18 +142,45 @@ class PlanImportView(GenericAPIView):
 
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data
 
-        planner = ImportPlanner(
-            rows=data["rows"],
-            can=lambda model, permission: check_request_permission(
+        return serializer.validated_data
+
+    def get_options(self, request, data: dict) -> dict:
+        """Return the options for the import planner."""
+        return {
+            "can": lambda model, permission: check_request_permission(
                 request, model, permission
             ),
-            category=data["category"],
-            manufacturers=data["manufacturers"],
-            suppliers=data["suppliers"],
-            part_decisions={d["key"]: d for d in data.get("part_decisions", [])},
-            company_decisions={d["key"]: d for d in data.get("company_decisions", [])},
-        )
+            "category": data["category"],
+            "manufacturers": data["manufacturers"],
+            "suppliers": data["suppliers"],
+            "part_decisions": {d["key"]: d for d in data.get("part_decisions", [])},
+            "company_decisions": {
+                d["key"]: d for d in data.get("company_decisions", [])
+            },
+        }
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    def post(self, request, *args, **kwargs):
+        """Plan the import."""
+        data = self.validate_request(request)
+        planner = ImportPlanner(data["rows"], **self.get_options(request, data))
 
         return Response(planner.build())
+
+
+class ImportPartsView(PlanImportView):
+    """Save the parts which were approved by the user.
+
+    Each part is saved separately, and the response contains a result for each.
+    """
+
+    serializer_class = ImportRequestSerializer
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    def post(self, request, *args, **kwargs):
+        """Import the approved parts."""
+        data = self.validate_request(request)
+        importer = PartImporter(request, data["rows"], self.get_options(request, data))
+
+        return Response({"results": importer.run(data["approved"])})

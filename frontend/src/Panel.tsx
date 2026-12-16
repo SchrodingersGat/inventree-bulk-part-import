@@ -3,10 +3,20 @@ import {
   type InvenTreePluginContext
 } from '@inventreedb/ui';
 import { Alert, Divider, Stack, Stepper } from '@mantine/core';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { ImportResults, isImported } from './ImportResults';
+import { importParts } from './importParts';
 import { PlanReview } from './PlanReview';
-import type { ReviewState, Workbook } from './types';
+import type {
+  ImportPlan,
+  ImportProgress,
+  ImportResult,
+  PlannedPart,
+  PlanRow,
+  ReviewState,
+  Workbook
+} from './types';
 import { getErrorMessage } from './utils';
 import { WorkbookDropzone } from './WorkbookDropzone';
 import { WorkbookPreview } from './WorkbookPreview';
@@ -19,6 +29,8 @@ const PARSE_TIMEOUT = 90 * 1000;
 const STEP_FILE = 0;
 const STEP_COLUMNS = 1;
 const STEP_REVIEW = 2;
+const STEP_IMPORT = 3;
+const STEP_COMPLETE = 4;
 
 /**
  * Start a new review. New parts are added to the category being viewed.
@@ -35,6 +47,8 @@ function createReview(context: InvenTreePluginContext): ReviewState {
     suppliers: true,
     edits: {},
     removed: [],
+    imported: [],
+    failures: {},
     parts: {},
     companies: {}
   };
@@ -50,8 +64,90 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
   const [review, setReview] = useState<ReviewState>(() =>
     createReview(context)
   );
+  const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  const importing = progress?.running ?? false;
+  const stopRequested = useRef<boolean>(false);
+
+  // If the user moves to another page, the import stops after the current batch
+  useEffect(() => {
+    stopRequested.current = false;
+
+    return () => {
+      stopRequested.current = true;
+    };
+  }, []);
+
+  // Ask the user to confirm before the browser is closed during an import
+  useEffect(() => {
+    if (!importing) {
+      return;
+    }
+
+    const confirmLeave = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', confirmLeave);
+
+    return () => window.removeEventListener('beforeunload', confirmLeave);
+  }, [importing]);
+
+  const startImport = async (
+    plan: ImportPlan,
+    parts: PlannedPart[],
+    rows: PlanRow[]
+  ) => {
+    stopRequested.current = false;
+    setProgress({
+      total: parts.length,
+      running: true,
+      stopping: false,
+      results: [],
+      error: null
+    });
+
+    const onResults = (results: ImportResult[]) => {
+      setProgress(
+        (current) =>
+          current && { ...current, results: [...current.results, ...results] }
+      );
+
+      // Finished parts are not reviewed or sent again
+      setReview((current) => {
+        const failures = { ...current.failures };
+
+        for (const result of results) {
+          delete failures[result.part.key];
+
+          // The next review shows whether these were saved
+          if (result.status === 'failed' || result.status === 'changed') {
+            failures[result.part.key] = result.message;
+          }
+        }
+
+        return {
+          ...current,
+          failures,
+          imported: [
+            ...current.imported,
+            ...results.filter(isImported).flatMap(({ part }) => part.lines)
+          ]
+        };
+      });
+    };
+
+    const error = await importParts({
+      context,
+      plan,
+      parts,
+      rows,
+      review,
+      shouldStop: () => stopRequested.current,
+      onResults
+    });
+
+    setProgress((current) => current && { ...current, running: false, error });
+  };
 
   const loadFiles = async (files: File[]) => {
     if (files.length !== 1) {
@@ -87,7 +183,27 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
   let step = STEP_FILE;
   let content: ReactNode;
 
-  if (workbook && reviewing) {
+  if (workbook && progress) {
+    step = importing ? STEP_IMPORT : STEP_COMPLETE;
+    content = (
+      <ImportResults
+        progress={progress}
+        remaining={
+          workbook.rows.length -
+          new Set([...review.imported, ...review.removed]).size
+        }
+        onStop={() => {
+          stopRequested.current = true;
+          setProgress((current) => current && { ...current, stopping: true });
+        }}
+        onReview={() => setProgress(null)}
+        onReset={() => {
+          setProgress(null);
+          setWorkbook(null);
+        }}
+      />
+    );
+  } else if (workbook && reviewing) {
     step = STEP_REVIEW;
     content = (
       <PlanReview
@@ -97,6 +213,7 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
         review={review}
         onReviewChange={setReview}
         onBack={() => setReviewing(false)}
+        onImport={startImport}
       />
     );
   } else if (workbook) {
@@ -149,7 +266,7 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
         />
         <Stepper.Step
           label='Import'
-          description='Not available yet'
+          description='Save the parts'
           allowStepSelect={false}
         />
       </Stepper>

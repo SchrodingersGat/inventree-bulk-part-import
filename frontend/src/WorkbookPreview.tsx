@@ -139,9 +139,9 @@ export function WorkbookPreview({
         </Group>
       </Group>
 
-      <Alert color='blue' title='Preview only'>
-        Check the field selected for each column, then review the changes.
-        Nothing has been saved to InvenTree.
+      <Alert color='blue' title='Check the columns'>
+        Select the field for each column, then review the changes. Nothing is
+        saved to InvenTree until you press Import.
       </Alert>
 
       {warnings.length > 0 && (

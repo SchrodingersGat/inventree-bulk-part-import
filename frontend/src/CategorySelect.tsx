@@ -3,7 +3,7 @@ import { Button, Group, Stack, Text } from '@mantine/core';
 
 import type { CategoryReference } from './types';
 
-const CATEGORY_URL = '/plugin/bulk-part-import/category/';
+export const CATEGORY_URL = '/plugin/bulk-part-import/category/';
 
 /**
  * Select the category for new parts, using the category field from InvenTree.
