@@ -7,6 +7,7 @@ from plugin.mixins import SettingsMixin, UrlsMixin, UserInterfaceMixin
 
 from . import PLUGIN_VERSION
 from .columns import parse_custom_columns
+from .permissions import can_use_plugin, validate_group
 
 
 class BulkPartImport(SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenTreePlugin):
@@ -28,6 +29,15 @@ class BulkPartImport(SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenTreePlug
 
     # Plugin settings (from SettingsMixin)
     SETTINGS = {
+        "ACCESS_GROUP": {
+            "name": _("Access Group"),
+            "description": _(
+                "Only members of this group can import parts. Leave blank to allow all users"
+            ),
+            "model": "auth.group",
+            "validator": validate_group,
+            "default": "",
+        },
         "MAX_ROWS": {
             "name": _("Maximum Rows"),
             "description": _("Maximum number of rows allowed in a workbook"),
@@ -74,12 +84,10 @@ class BulkPartImport(SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenTreePlug
 
     def get_ui_panels(self, request, context: dict, **kwargs):
         """Return the import panel, for the parts page and each part category page."""
-        from .permissions import can_import_parts
-
         if context.get("target_model") != "partcategory":
             return []
 
-        if not can_import_parts(request.user):
+        if not can_use_plugin(request.user, self):
             return []
 
         return [

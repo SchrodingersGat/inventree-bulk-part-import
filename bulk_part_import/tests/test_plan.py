@@ -364,9 +364,10 @@ class PartPlanTests(PlanTestCase):
         rows = [{"line": 2, "data": {"name": "A"}}] * 2
         self.post(self.url, {"rows": rows}, format="json", expected_code=400)
 
-        with mock.patch.object(self.plugin, "get_setting", return_value=1):
-            data = self.plan({"name": "A"}, {"name": "B"}, expected_code=400)
-            self.assertIn("more than 1 rows", str(data["rows"]))
+        self.addCleanup(self.plugin.set_setting, "MAX_ROWS", 2000)
+        self.plugin.set_setting("MAX_ROWS", 1)
+        data = self.plan({"name": "A"}, {"name": "B"}, expected_code=400)
+        self.assertIn("more than 1 rows", str(data["rows"]))
 
     def test_query_count(self):
         """The number of queries does not depend on the number of rows."""

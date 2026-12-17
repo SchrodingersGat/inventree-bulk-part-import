@@ -24,9 +24,12 @@ pip install inventree-bulk-part-import
 
 | Setting | Description |
 | --- | --- |
+| Access Group | Only members of this group can see and use the import tool, including superusers (default blank, for all users). If the group is deleted, nobody has access until this setting is changed |
 | Maximum Rows | Maximum number of rows allowed in a workbook (default 2000) |
 | Category Required | New parts cannot be imported without a category (default on) |
 | Additional Column Names | Extra column names to recognise, in the format `Drawing Number = ipn; Vendor Code = sku` |
+
+Users also need permission to view parts, and to add or change them. The *Access Group* does not replace this.
 
 The file size is limited by the InvenTree *Upload Size Limit* setting.
 
