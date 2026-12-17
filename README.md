@@ -1,3 +1,7 @@
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![PyPI](https://img.shields.io/pypi/v/inventree-bulk-part-import)](https://pypi.org/project/inventree-bulk-part-import/)
+[![CI](https://github.com/SchrodingersGat/inventree-bulk-part-import/actions/workflows/ci.yaml/badge.svg)](https://github.com/SchrodingersGat/inventree-bulk-part-import/actions/workflows/ci.yaml)
+
 # BulkPartImport
 
 Bulk part importer tool for InvenTree
