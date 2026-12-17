@@ -1,5 +1,6 @@
 import type { InvenTreePluginContext } from '@inventreedb/ui';
 import {
+  Accordion,
   Alert,
   Badge,
   Button,
@@ -12,14 +13,16 @@ import {
   Stack,
   Switch,
   Table,
-  Text
+  Text,
+  Title
 } from '@mantine/core';
 import { IconArrowLeft, IconCircleCheck } from '@tabler/icons-react';
-import { useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import { CategoryReview } from './CategoryReview';
 import { CategorySelect, useRowCategory } from './CategorySelect';
-import { CompanyReview } from './CompanyReview';
+import { CompanyReview, isPending } from './CompanyReview';
+import { useIgnoreDrop } from './dropFiles';
 import { EditRowsModal } from './EditRowsModal';
 import { ImageReview } from './ImageReview';
 import { getPlanOptions } from './importParts';
@@ -52,6 +55,49 @@ const CATEGORIES: Record<Category, { label: string; color: string }> = {
   none: { label: 'No change', color: 'gray' },
   skipped: { label: 'Skipped', color: 'gray' }
 };
+
+const SECTIONS = ['settings', 'companies', 'images', 'parts'];
+
+/**
+ * A section which can be collapsed. Anything which needs attention is counted in the
+ * header, as this is always visible.
+ */
+function ReviewSection({
+  value,
+  title,
+  alerts,
+  children
+}: {
+  value: string;
+  title: string;
+  alerts: { count: number; label: string; color: string }[];
+  children: ReactNode;
+}) {
+  return (
+    <Accordion.Item value={value}>
+      <Accordion.Control style={{ cursor: 'pointer' }}>
+        <Group gap='xs' justify='space-between'>
+          <Title order={4}>{title}</Title>
+          {alerts
+            .filter(({ count }) => count > 0)
+            .map(({ count, label, color }) => (
+              <Badge
+                key={label}
+                color={color}
+                variant='light'
+                miw='max-content'
+              >
+                {count} {label}
+              </Badge>
+            ))}
+        </Group>
+      </Accordion.Control>
+      <Accordion.Panel>
+        <Stack gap='sm'>{children}</Stack>
+      </Accordion.Panel>
+    </Accordion.Item>
+  );
+}
 
 function needsCategory(part: PlannedPart): boolean {
   return part.problems.some(({ code }) => code === 'category_required');
@@ -151,6 +197,9 @@ export function PlanReview({
   const [filter, setFilter] = useState<string>('all');
   const [page, setPage] = useState<number>(1);
   const [editing, setEditing] = useState<PlanRow[] | null>(null);
+
+  // This also applies while the images are collapsed
+  useIgnoreDrop();
 
   const update = (changes: Partial<ReviewState>) =>
     onReviewChange((current) => ({ ...current, ...changes }));
@@ -314,6 +363,14 @@ export function PlanReview({
     ({ key }) => matches.get(key)?.message
   );
 
+  const invalidCategory = (plan?.parts ?? []).filter(
+    ({ status, problems }) =>
+      status !== 'skipped' &&
+      problems.some(({ code }) => code === 'invalid_category')
+  ).length;
+
+  const pendingCompanies = (plan?.companies ?? []).filter(isPending).length;
+
   // Parts with errors or open questions are left in the review
   const importable = (plan?.parts ?? []).filter((part) =>
     ['create', 'update'].includes(getCategory(part, matches.get(part.key)))
@@ -380,29 +437,6 @@ export function PlanReview({
         Your changes here are lost if you leave this page.
       </Alert>
 
-      <Group align='flex-end' gap='xl'>
-        <CategorySelect
-          context={context}
-          value={review.category}
-          missing={missingCategory}
-          onChange={(category) => update({ category })}
-        />
-        <Switch
-          label='Manufacturer data'
-          checked={review.manufacturers}
-          onChange={(event) =>
-            update({ manufacturers: event.currentTarget.checked })
-          }
-        />
-        <Switch
-          label='Supplier data'
-          checked={review.suppliers}
-          onChange={(event) =>
-            update({ suppliers: event.currentTarget.checked })
-          }
-        />
-      </Group>
-
       {error && (
         <Alert color='red' title='Could not check the rows'>
           <Stack gap='xs' align='flex-start'>
@@ -418,286 +452,390 @@ export function PlanReview({
         </Alert>
       )}
 
-      {review.removed.length > 0 && (
-        <Group gap='xs'>
-          <Text size='sm' c='dimmed'>
-            {countRows(review.removed.length)} removed
-          </Text>
-          <Button
-            size='compact-xs'
-            variant='subtle'
-            onClick={() => update({ removed: [] })}
-          >
-            Restore
-          </Button>
-        </Group>
-      )}
-
-      {!loading && rows.length === 0 && (
-        <Text size='sm' c='dimmed'>
-          There are no rows left to import.
-        </Text>
-      )}
-
-      {plan && (
-        <>
-          <CategoryReview
-            parts={plan.parts}
-            defaultCategory={review.category}
-            isUpdating={isPartUpdating}
-            required={plan.category_required}
-            onSelect={rowCategory.open}
-            onReplace={setCategory}
-          />
-
-          <CompanyReview
-            context={context}
-            companies={plan.companies}
-            decisions={review.companies}
-            isUpdating={(key) =>
-              review.companies[key] !== applied.companies[key]
+      <Accordion multiple variant='separated' defaultValue={SECTIONS}>
+        <ReviewSection
+          value='settings'
+          title='Settings'
+          alerts={[
+            {
+              count: missingCategory + invalidCategory,
+              label: 'without a valid category',
+              color: 'red'
             }
-            onDecide={(key, decision) =>
-              onReviewChange((current) => {
-                const { [key]: _removed, ...companies } = current.companies;
-                return {
-                  ...current,
-                  companies: decision
-                    ? { ...companies, [key]: decision }
-                    : companies
-                };
-              })
-            }
-          />
+          ]}
+        >
+          <Group align='flex-end' gap='xl'>
+            <Stack gap='xs'>
+              <CategorySelect
+                context={context}
+                value={review.category}
+                missing={missingCategory}
+                onChange={(category) => update({ category })}
+              />
+              <Switch
+                label='Manufacturer data'
+                description='Create manufacturer data for imported parts'
+                checked={review.manufacturers}
+                onChange={(event) =>
+                  update({ manufacturers: event.currentTarget.checked })
+                }
+              />
+              <Switch
+                label='Supplier data'
+                description='Create supplier data for imported parts'
+                checked={review.suppliers}
+                onChange={(event) =>
+                  update({ suppliers: event.currentTarget.checked })
+                }
+              />
+            </Stack>
+          </Group>
 
-          <ImageReview
-            images={images}
-            unused={unused}
-            parts={plan.parts}
-            matches={matches}
-            onImagesChange={onImagesChange}
-            onAssign={selectImage}
-          />
+          {plan && (
+            <CategoryReview
+              parts={plan.parts}
+              defaultCategory={review.category}
+              isUpdating={isPartUpdating}
+              required={plan.category_required}
+              onSelect={rowCategory.open}
+              onReplace={setCategory}
+            />
+          )}
+        </ReviewSection>
 
-          <SegmentedControl
-            aria-label='Filter parts'
-            value={currentFilter}
-            onChange={(value) => {
-              setFilter(value);
-              setPage(1);
-            }}
-            data={[
-              { value: 'all', label: `All (${plan.parts.length})` },
-              ...Object.entries(CATEGORIES).map(([value, { label }]) => ({
-                value,
-                label: `${label} (${groups[value as Category].length})`
-              })),
-              ...(imageProblems.length > 0
-                ? [
-                    {
-                      value: 'images',
-                      label: `Images to check (${imageProblems.length})`
-                    }
-                  ]
-                : [])
+        {plan && plan.companies.length > 0 && (
+          <ReviewSection
+            value='companies'
+            title={`Companies (${plan.companies.length})`}
+            alerts={[
+              { count: pendingCompanies, label: 'to confirm', color: 'orange' }
             ]}
-          />
+          >
+            <CompanyReview
+              context={context}
+              companies={plan.companies}
+              decisions={review.companies}
+              isUpdating={(key) =>
+                review.companies[key] !== applied.companies[key]
+              }
+              onDecide={(key, decision) =>
+                onReviewChange((current) => {
+                  const { [key]: _removed, ...companies } = current.companies;
+                  return {
+                    ...current,
+                    companies: decision
+                      ? { ...companies, [key]: decision }
+                      : companies
+                  };
+                })
+              }
+            />
+          </ReviewSection>
+        )}
 
-          <Table.ScrollContainer minWidth={1000}>
-            <Table striped withTableBorder verticalSpacing='xs'>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Line</Table.Th>
-                  <Table.Th>Status</Table.Th>
-                  <Table.Th>Part</Table.Th>
-                  <Table.Th>What will happen</Table.Th>
-                  <Table.Th />
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {visible
-                  .slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
-                  .map((part) => {
-                    const { label, color } =
-                      CATEGORIES[getCategory(part, matches.get(part.key))];
-                    const { ipn, name, revision } = part.data;
-                    const updating = isPartUpdating(part);
+        {plan && (
+          <ReviewSection
+            value='images'
+            title={`Images (${images.length})`}
+            alerts={[
+              {
+                count: imageProblems.length,
+                label:
+                  imageProblems.length === 1
+                    ? 'part to check'
+                    : 'parts to check',
+                color: 'yellow'
+              },
+              { count: unused.length, label: 'not matched', color: 'gray' }
+            ]}
+          >
+            <ImageReview
+              images={images}
+              unused={unused}
+              parts={plan.parts}
+              matches={matches}
+              onImagesChange={onImagesChange}
+              onAssign={selectImage}
+            />
+          </ReviewSection>
+        )}
 
-                    return (
-                      <Table.Tr
-                        key={part.key}
-                        aria-busy={updating}
-                        opacity={updating ? 0.5 : undefined}
-                      >
-                        <Table.Td c='dimmed' title={describeLines(part.lines)}>
-                          {part.lines.slice(0, 3).join(', ')}
-                          {part.lines.length > 3 && '...'}
-                        </Table.Td>
-                        <Table.Td>
-                          <Badge
-                            color={color}
-                            variant='light'
-                            miw='max-content'
-                          >
-                            {label}
-                          </Badge>
-                        </Table.Td>
-                        <Table.Td maw={300} style={{ wordBreak: 'break-word' }}>
-                          <Text size='sm' fw={600}>
-                            {ipn || name || '(no name)'}
-                          </Text>
-                          <Text size='xs' c='dimmed'>
-                            {[ipn && name, revision && `Revision ${revision}`]
-                              .filter(Boolean)
-                              .join(', ')}
-                          </Text>
-                        </Table.Td>
-                        <Table.Td
-                          miw={480}
-                          style={{ overflowWrap: 'anywhere' }}
-                        >
-                          <Stack gap={4}>
-                            {review.failures[part.key] && (
-                              <Text size='sm' c='red' fw={600}>
-                                Not imported: {review.failures[part.key]}
-                              </Text>
-                            )}
-                            <PartChanges
-                              part={part}
-                              labels={labels}
-                              match={matches.get(part.key)}
-                              selectImage={
-                                images.length > 0 &&
-                                part.status !== 'skipped' &&
-                                (part.part?.image_status ?? 'none') ===
-                                  'none' && (
-                                  <Select
-                                    size='xs'
-                                    aria-label={`Image for ${name || ipn}`}
-                                    placeholder='No image'
-                                    searchable
-                                    clearable
-                                    limit={50}
-                                    nothingFoundMessage='No images found'
-                                    disabled={updating}
-                                    data={imageOptions}
-                                    value={
-                                      matches.get(part.key)?.image?.id ?? null
-                                    }
-                                    onChange={(image) =>
-                                      selectImage(part.key, image)
-                                    }
-                                  />
-                                )
-                              }
-                            />
-                            {part.status !== 'skipped' &&
-                              needsCategory(part) && (
-                                <Button
-                                  size='xs'
-                                  variant='default'
-                                  disabled={updating}
-                                  style={{ alignSelf: 'flex-start' }}
-                                  onClick={() =>
-                                    rowCategory.open(
-                                      `Select category for '${name || ipn}'`,
-                                      part.lines
-                                    )
-                                  }
-                                >
-                                  Select category
-                                </Button>
-                              )}
-                            {part.status !== 'skipped' &&
-                              part.choices.includes('update') && (
-                                <PartDecisionSelect
-                                  part={part}
-                                  disabled={updating}
-                                  decision={review.parts[part.key]}
-                                  onDecide={(decision) =>
-                                    decidePart(part.key, decision)
-                                  }
-                                />
-                              )}
-                          </Stack>
-                        </Table.Td>
-                        <Table.Td>
-                          <Group gap='xs' justify='flex-end' wrap='nowrap'>
-                            {part.status === 'skipped' ? (
-                              <Button
-                                size='xs'
-                                variant='default'
-                                disabled={updating}
-                                onClick={() => decidePart(part.key, null)}
-                              >
-                                Include
-                              </Button>
-                            ) : (
-                              <>
-                                <Button
-                                  size='xs'
-                                  variant='default'
-                                  disabled={updating}
-                                  onClick={() =>
-                                    setEditing(
-                                      rows.filter(({ line }) =>
-                                        part.lines.includes(line)
-                                      )
-                                    )
-                                  }
-                                >
-                                  Edit
-                                </Button>
-                                <Button
-                                  size='xs'
-                                  variant='default'
-                                  disabled={updating}
-                                  onClick={() =>
-                                    decidePart(part.key, { action: 'skip' })
-                                  }
-                                >
-                                  Skip
-                                </Button>
-                              </>
-                            )}
-                            <Button
-                              size='xs'
-                              variant='subtle'
-                              color='red'
-                              disabled={updating}
-                              onClick={() =>
-                                onReviewChange((current) => ({
-                                  ...current,
-                                  removed: [...current.removed, ...part.lines]
-                                }))
-                              }
-                            >
-                              Remove
-                            </Button>
-                          </Group>
-                        </Table.Td>
-                      </Table.Tr>
-                    );
-                  })}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
+        <ReviewSection
+          value='parts'
+          title={`Parts (${plan?.parts.length ?? 0})`}
+          alerts={[
+            {
+              count: groups.error.length,
+              label: groups.error.length === 1 ? 'has errors' : 'have errors',
+              color: CATEGORIES.error.color
+            },
+            {
+              count: groups.decision.length,
+              label: 'to decide',
+              color: CATEGORIES.decision.color
+            }
+          ]}
+        >
+          {review.removed.length > 0 && (
+            <Group gap='xs'>
+              <Text size='sm' c='dimmed'>
+                {countRows(review.removed.length)} removed
+              </Text>
+              <Button
+                size='compact-xs'
+                variant='subtle'
+                onClick={() => update({ removed: [] })}
+              >
+                Restore
+              </Button>
+            </Group>
+          )}
 
-          {visible.length === 0 && (
+          {!loading && rows.length === 0 && (
             <Text size='sm' c='dimmed'>
-              No parts to show
+              There are no rows left to import.
             </Text>
           )}
 
-          {pageCount > 1 && (
-            <Pagination
-              total={pageCount}
-              value={currentPage}
-              onChange={setPage}
-            />
+          {plan && (
+            <>
+              <SegmentedControl
+                aria-label='Filter parts'
+                value={currentFilter}
+                onChange={(value) => {
+                  setFilter(value);
+                  setPage(1);
+                }}
+                data={[
+                  { value: 'all', label: `All (${plan.parts.length})` },
+                  ...Object.entries(CATEGORIES).map(([value, { label }]) => ({
+                    value,
+                    label: `${label} (${groups[value as Category].length})`
+                  })),
+                  ...(imageProblems.length > 0
+                    ? [
+                        {
+                          value: 'images',
+                          label: `Images to check (${imageProblems.length})`
+                        }
+                      ]
+                    : [])
+                ]}
+              />
+
+              <Table.ScrollContainer minWidth={1000}>
+                <Table striped withTableBorder verticalSpacing='xs'>
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th>Line</Table.Th>
+                      <Table.Th>Status</Table.Th>
+                      <Table.Th>Part</Table.Th>
+                      <Table.Th>What will happen</Table.Th>
+                      <Table.Th />
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {visible
+                      .slice(
+                        (currentPage - 1) * PAGE_SIZE,
+                        currentPage * PAGE_SIZE
+                      )
+                      .map((part) => {
+                        const { label, color } =
+                          CATEGORIES[getCategory(part, matches.get(part.key))];
+                        const { ipn, name, revision } = part.data;
+                        const updating = isPartUpdating(part);
+
+                        return (
+                          <Table.Tr
+                            key={part.key}
+                            aria-busy={updating}
+                            opacity={updating ? 0.5 : undefined}
+                          >
+                            <Table.Td
+                              c='dimmed'
+                              title={describeLines(part.lines)}
+                            >
+                              {part.lines.slice(0, 3).join(', ')}
+                              {part.lines.length > 3 && '...'}
+                            </Table.Td>
+                            <Table.Td>
+                              <Badge
+                                color={color}
+                                variant='light'
+                                miw='max-content'
+                              >
+                                {label}
+                              </Badge>
+                            </Table.Td>
+                            <Table.Td
+                              maw={300}
+                              style={{ wordBreak: 'break-word' }}
+                            >
+                              <Text size='sm' fw={600}>
+                                {ipn || name || '(no name)'}
+                              </Text>
+                              <Text size='xs' c='dimmed'>
+                                {[
+                                  ipn && name,
+                                  revision && `Revision ${revision}`
+                                ]
+                                  .filter(Boolean)
+                                  .join(', ')}
+                              </Text>
+                            </Table.Td>
+                            <Table.Td
+                              miw={480}
+                              style={{ overflowWrap: 'anywhere' }}
+                            >
+                              <Stack gap={4}>
+                                {review.failures[part.key] && (
+                                  <Text size='sm' c='red' fw={600}>
+                                    Not imported: {review.failures[part.key]}
+                                  </Text>
+                                )}
+                                <PartChanges
+                                  part={part}
+                                  labels={labels}
+                                  match={matches.get(part.key)}
+                                  selectImage={
+                                    images.length > 0 &&
+                                    part.status !== 'skipped' &&
+                                    (part.part?.image_status ?? 'none') ===
+                                      'none' && (
+                                      <Select
+                                        size='xs'
+                                        aria-label={`Image for ${name || ipn}`}
+                                        placeholder='No image'
+                                        searchable
+                                        clearable
+                                        limit={50}
+                                        nothingFoundMessage='No images found'
+                                        disabled={updating}
+                                        data={imageOptions}
+                                        value={
+                                          matches.get(part.key)?.image?.id ??
+                                          null
+                                        }
+                                        onChange={(image) =>
+                                          selectImage(part.key, image)
+                                        }
+                                      />
+                                    )
+                                  }
+                                />
+                                {part.status !== 'skipped' &&
+                                  needsCategory(part) && (
+                                    <Button
+                                      size='xs'
+                                      variant='default'
+                                      disabled={updating}
+                                      style={{ alignSelf: 'flex-start' }}
+                                      onClick={() =>
+                                        rowCategory.open(
+                                          `Select category for '${name || ipn}'`,
+                                          part.lines
+                                        )
+                                      }
+                                    >
+                                      Select category
+                                    </Button>
+                                  )}
+                                {part.status !== 'skipped' &&
+                                  part.choices.includes('update') && (
+                                    <PartDecisionSelect
+                                      part={part}
+                                      disabled={updating}
+                                      decision={review.parts[part.key]}
+                                      onDecide={(decision) =>
+                                        decidePart(part.key, decision)
+                                      }
+                                    />
+                                  )}
+                              </Stack>
+                            </Table.Td>
+                            <Table.Td>
+                              <Group gap='xs' justify='flex-end' wrap='nowrap'>
+                                {part.status === 'skipped' ? (
+                                  <Button
+                                    size='xs'
+                                    variant='default'
+                                    disabled={updating}
+                                    onClick={() => decidePart(part.key, null)}
+                                  >
+                                    Include
+                                  </Button>
+                                ) : (
+                                  <>
+                                    <Button
+                                      size='xs'
+                                      variant='default'
+                                      disabled={updating}
+                                      onClick={() =>
+                                        setEditing(
+                                          rows.filter(({ line }) =>
+                                            part.lines.includes(line)
+                                          )
+                                        )
+                                      }
+                                    >
+                                      Edit
+                                    </Button>
+                                    <Button
+                                      size='xs'
+                                      variant='default'
+                                      disabled={updating}
+                                      onClick={() =>
+                                        decidePart(part.key, { action: 'skip' })
+                                      }
+                                    >
+                                      Skip
+                                    </Button>
+                                  </>
+                                )}
+                                <Button
+                                  size='xs'
+                                  variant='subtle'
+                                  color='red'
+                                  disabled={updating}
+                                  onClick={() =>
+                                    onReviewChange((current) => ({
+                                      ...current,
+                                      removed: [
+                                        ...current.removed,
+                                        ...part.lines
+                                      ]
+                                    }))
+                                  }
+                                >
+                                  Remove
+                                </Button>
+                              </Group>
+                            </Table.Td>
+                          </Table.Tr>
+                        );
+                      })}
+                  </Table.Tbody>
+                </Table>
+              </Table.ScrollContainer>
+
+              {visible.length === 0 && (
+                <Text size='sm' c='dimmed'>
+                  No parts to show
+                </Text>
+              )}
+
+              {pageCount > 1 && (
+                <Pagination
+                  total={pageCount}
+                  value={currentPage}
+                  onChange={setPage}
+                />
+              )}
+            </>
           )}
-        </>
-      )}
+        </ReviewSection>
+      </Accordion>
 
       {editing && (
         <EditRowsModal

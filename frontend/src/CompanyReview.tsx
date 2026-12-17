@@ -1,6 +1,5 @@
 import type { InvenTreePluginContext } from '@inventreedb/ui';
 import {
-  Alert,
   Badge,
   Button,
   Group,
@@ -10,6 +9,7 @@ import {
   Table,
   Text
 } from '@mantine/core';
+import { IconBan, IconCircleCheck, IconCirclePlus } from '@tabler/icons-react';
 import { useState } from 'react';
 
 import type {
@@ -23,25 +23,73 @@ const COMPANY_URL = '/plugin/bulk-part-import/company/';
 
 type CompanyFilter = 'all' | 'pending' | 'closed';
 
-function isPending({ status }: PlannedCompany): boolean {
+export function isPending({ status }: PlannedCompany): boolean {
   return status === 'decision' || status === 'error';
 }
 
-function describeAction(company: PlannedCompany): string {
-  if (company.status === 'error') {
-    return company.message;
+const CHOICES = {
+  use: {
+    label: 'Existing company',
+    color: 'green',
+    icon: <IconCircleCheck size={14} />
+  },
+  create: {
+    label: 'New company',
+    color: 'blue',
+    icon: <IconCirclePlus size={14} />
+  },
+  skip: { label: 'Left out', color: 'gray', icon: <IconBan size={14} /> }
+};
+
+/**
+ * Display the choice which applies to a company.
+ */
+function CompanyChoice({
+  company,
+  decided
+}: {
+  company: PlannedCompany;
+  // False if the company was matched without asking the user
+  decided: boolean;
+}) {
+  const choice = company.action && CHOICES[company.action];
+
+  if (!choice) {
+    return <Text size='sm'>{company.message}</Text>;
   }
 
-  switch (company.action) {
-    case 'create':
-      return 'A new company will be created';
-    case 'skip':
-      return 'Left out: no data will be imported for this company';
-    case 'use':
-      return `Uses existing company '${company.company?.name}'`;
-    default:
-      return company.message;
-  }
+  return (
+    <Group gap='xs'>
+      <Badge
+        color={choice.color}
+        variant='filled'
+        leftSection={choice.icon}
+        miw='max-content'
+      >
+        {choice.label}
+      </Badge>
+      {company.action === 'use' && (
+        <>
+          <Text size='sm' fw={600}>
+            {company.company?.name}
+          </Text>
+          {!decided && (
+            <Text size='xs' c='dimmed'>
+              Matched automatically
+            </Text>
+          )}
+        </>
+      )}
+      {company.action === 'create' && (
+        <Text size='sm'>
+          <b>{company.name}</b> will be created
+        </Text>
+      )}
+      {company.action === 'skip' && (
+        <Text size='sm'>No data will be imported for this company</Text>
+      )}
+    </Group>
+  );
 }
 
 /**
@@ -73,6 +121,10 @@ function CompanyActions({
     );
   }
 
+  // A choice already applies, so these only change it
+  const settled = !isPending(company);
+  const variant = settled ? 'subtle' : 'default';
+
   return (
     <>
       {company.matches.map(({ pk, name }) => (
@@ -89,11 +141,11 @@ function CompanyActions({
       {company.can_select && (
         <Button
           size='xs'
-          variant='default'
+          variant={variant}
           disabled={disabled}
           onClick={onSelect}
         >
-          Select existing
+          {settled ? 'Use another company' : 'Select existing'}
         </Button>
       )}
       {company.status === 'decision' && company.can_create && (
@@ -108,7 +160,7 @@ function CompanyActions({
       )}
       <Button
         size='xs'
-        variant='default'
+        variant={variant}
         disabled={disabled}
         onClick={() => onDecide({ action: 'skip' })}
       >
@@ -166,14 +218,8 @@ export function CompanyReview({
   const visible = { all: companies, pending, closed }[filter];
 
   return (
-    <Alert
-      color={pending.length > 0 ? 'orange' : 'gray'}
-      title={
-        pending.length > 0
-          ? `Companies to confirm: ${pending.length}`
-          : 'Companies'
-      }
-    >
+    // The title is provided by the section which contains this
+    <>
       {form.modal}
       <Stack gap='xs'>
         {pending.length > 0 && (
@@ -205,12 +251,19 @@ export function CompanyReview({
             <Table.Tbody>
               {visible.map((company) => {
                 const updating = isUpdating(company.key);
+                // Keep the same display until the update is complete
+                const decided = !!decisions[company.key] !== updating;
 
                 return (
                   <Table.Tr
                     key={company.key}
                     aria-busy={updating}
                     opacity={updating ? 0.5 : undefined}
+                    bg={
+                      isPending(company)
+                        ? 'var(--mantine-color-orange-light)'
+                        : undefined
+                    }
                   >
                     <Table.Td>
                       <Text size='sm' fw={600}>
@@ -236,13 +289,12 @@ export function CompanyReview({
                             {company.message}
                           </Text>
                         </>
-                      ) : (
-                        <Text
-                          size='sm'
-                          c={company.status === 'error' ? 'red' : undefined}
-                        >
-                          {describeAction(company)}
+                      ) : company.status === 'error' ? (
+                        <Text size='sm' c='red'>
+                          {company.message}
                         </Text>
+                      ) : (
+                        <CompanyChoice company={company} decided={decided} />
                       )}
                       {company.action === 'use' &&
                         company.new_roles.map((role) => (
@@ -256,8 +308,7 @@ export function CompanyReview({
                         {updating && <Loader size='xs' />}
                         <CompanyActions
                           company={company}
-                          // Keep the same buttons until the update is complete
-                          decided={!!decisions[company.key] !== updating}
+                          decided={decided}
                           disabled={updating}
                           onDecide={(decision) =>
                             onDecide(company.key, decision)
@@ -276,6 +327,6 @@ export function CompanyReview({
           </Table>
         </Table.ScrollContainer>
       </Stack>
-    </Alert>
+    </>
   );
 }

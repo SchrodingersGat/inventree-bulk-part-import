@@ -10,12 +10,7 @@ import {
 } from '@mantine/core';
 import { type DragEvent, useState } from 'react';
 
-import {
-  type DroppedFile,
-  MAX_FILES,
-  readDroppedFiles,
-  useIgnoreDrop
-} from './dropFiles';
+import { type DroppedFile, MAX_FILES, readDroppedFiles } from './dropFiles';
 import { ImageThumbnail } from './ImageThumbnail';
 import { addImageFiles } from './matchImages';
 import type { ImageFile, PartImage, PlannedPart } from './types';
@@ -50,8 +45,6 @@ export function ImageReview({
   const [dragging, setDragging] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [message, setMessage] = useState<string | null>(null);
-
-  useIgnoreDrop();
 
   const addFiles = (files: DroppedFile[]) => {
     const { images: added, ignored } = addImageFiles(images, files);

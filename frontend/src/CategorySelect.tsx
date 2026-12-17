@@ -82,8 +82,12 @@ export function CategorySelect({
         Category for new parts
       </Text>
       <Group gap='xs'>
-        <Text size='sm' c={value ? undefined : 'dimmed'}>
-          {value?.pathstring ?? 'No category'}
+        <Text
+          size='sm'
+          c={value ? undefined : 'dimmed'}
+          style={{ minWidth: '100px' }}
+        >
+          {value?.pathstring ?? 'No category - select a default category'}
         </Text>
         <Button
           size='xs'

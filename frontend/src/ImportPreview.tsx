@@ -9,6 +9,7 @@ import {
   Table,
   Text
 } from '@mantine/core';
+import { IconArrowLeft, IconCircleCheck } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 
 import { PartChanges } from './PartChanges';
@@ -91,11 +92,16 @@ export function ImportPreview({
           </Text>
         </Stack>
         <Group gap='xs'>
-          <Button variant='default' onClick={onBack}>
+          <Button
+            variant='default'
+            onClick={onBack}
+            leftSection={<IconArrowLeft />}
+          >
             Back to review
           </Button>
           <Button
             color='green'
+            leftSection={<IconCircleCheck />}
             disabled={selectedParts.length === 0}
             onClick={() => onImport(selectedParts)}
           >

@@ -12,6 +12,7 @@ import {
   Table,
   Text
 } from '@mantine/core';
+import { IconArrowLeft, IconRefresh } from '@tabler/icons-react';
 import { useState } from 'react';
 
 import { isImported } from './importParts';
@@ -101,11 +102,20 @@ export function ImportResults({
             </Button>
           ) : (
             <>
-              <Button variant='default' disabled={busy} onClick={onReset}>
+              <Button
+                variant='default'
+                disabled={busy}
+                onClick={onReset}
+                leftSection={<IconRefresh />}
+              >
                 Import another file
               </Button>
               {remaining > 0 && (
-                <Button disabled={busy} onClick={onReview}>
+                <Button
+                  disabled={busy}
+                  onClick={onReview}
+                  leftSection={<IconArrowLeft />}
+                >
                   Review remaining rows
                 </Button>
               )}

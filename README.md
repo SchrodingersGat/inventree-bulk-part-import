@@ -28,7 +28,7 @@ The file size is limited by the InvenTree *Upload Size Limit* setting.
 
 ## Usage
 
-Open the **Part Import** panel on the Parts page, or on any part category page. Drop a workbook onto the panel, then check the field selected for each column and press **Review changes**. To try it, use [demo/demo_parts.xlsx](demo/demo_parts.xlsx), which contains invented data, along with the [demo/images](demo/images) folder.
+Open the **Part Import** panel on the Parts page, or on any part category page. Drop a workbook onto the panel, then check the field selected for each column and press **Accept Columns**. To try it, use [demo/demo_parts.xlsx](demo/demo_parts.xlsx), which contains invented data, along with the [demo/images](demo/images) folder.
 
 The review lists each part which would be created or updated:
 

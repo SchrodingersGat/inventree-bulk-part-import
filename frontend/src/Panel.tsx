@@ -20,6 +20,7 @@ import type {
   ReviewState,
   Workbook
 } from './types';
+import { createUploadNotification } from './uploadNotification';
 import { getErrorMessage } from './utils';
 import { WorkbookDropzone } from './WorkbookDropzone';
 import { WorkbookPreview } from './WorkbookPreview';
@@ -113,6 +114,7 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
   const retryImages = async () => {
     setRetrying(true);
     stopRequested.current = false;
+    const notification = createUploadNotification(failedUploads.length);
 
     await uploadImages({
       context,
@@ -122,9 +124,13 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
         image: images.find(({ id }) => id === upload.image.id) ?? upload.image
       })),
       shouldStop: () => stopRequested.current,
-      onUpload
+      onUpload: (upload) => {
+        onUpload(upload);
+        notification.onUpload(upload);
+      }
     });
 
+    notification.finish();
     setRetrying(false);
   };
 
@@ -143,7 +149,17 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
       error: null
     });
 
+    const hasImage = (part: PlannedPart) => !!images.get(part.key)?.image;
+    const notification = createUploadNotification(
+      parts.filter(hasImage).length
+    );
+
     const onResults = (results: ImportResult[]) => {
+      notification.skip(
+        results.filter((result) => !isImported(result) && hasImage(result.part))
+          .length
+      );
+
       setProgress(
         (current) =>
           current && { ...current, results: [...current.results, ...results] }
@@ -182,8 +198,13 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
       images,
       shouldStop: () => stopRequested.current,
       onResults,
-      onUpload
+      onUpload: (upload) => {
+        onUpload(upload);
+        notification.onUpload(upload);
+      }
     });
+
+    notification.finish();
 
     setProgress((current) => current && { ...current, running: false, error });
   };
