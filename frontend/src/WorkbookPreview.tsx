@@ -3,18 +3,25 @@ import {
   Button,
   Group,
   List,
+  Paper,
   Select,
   Stack,
   Table,
   Text
 } from '@mantine/core';
+import {
+  IconCircleCheck,
+  IconExclamationCircle,
+  IconFileSpreadsheet,
+  IconInfoCircle
+} from '@tabler/icons-react';
 import { Fragment, useMemo } from 'react';
 
 import type { Workbook, WorkbookColumn } from './types';
 import { describeLines } from './utils';
 
 // The number of rows to display from each end of the workbook
-const PREVIEW_ROWS = 10;
+const PREVIEW_ROWS = 5;
 
 function columnName(column: WorkbookColumn): string {
   return column.header || `Column ${column.index + 1}`;
@@ -117,35 +124,47 @@ export function WorkbookPreview({
 
   return (
     <Stack gap='sm'>
-      <Group justify='space-between'>
-        <Stack gap={0}>
-          <Text fw={600}>{workbook.filename}</Text>
-          <Text size='sm' c='dimmed'>
-            {workbook.sheet && `Sheet '${workbook.sheet}': `}
-            {workbook.rows.length} rows, {mappedCount} of{' '}
-            {workbook.columns.length} columns selected
-          </Text>
-        </Stack>
-        <Group gap='xs'>
-          <Button variant='default' onClick={onReset}>
-            Choose another file
-          </Button>
-          <Button
-            onClick={onContinue}
-            disabled={!hasIdentifier || workbook.rows.length === 0}
-          >
-            Review changes
-          </Button>
+      <Paper p='sm'>
+        <Group justify='space-between'>
+          <Stack gap={0}>
+            <Text fw={600}>{workbook.filename}</Text>
+            <Text size='sm' c='dimmed'>
+              {workbook.sheet && `Sheet '${workbook.sheet}': `}
+              {workbook.rows.length} rows, {mappedCount} of{' '}
+              {workbook.columns.length} columns selected
+            </Text>
+          </Stack>
+          <Group gap='xs'>
+            <Button
+              variant='default'
+              onClick={onReset}
+              leftSection={<IconFileSpreadsheet />}
+            >
+              Choose another file
+            </Button>
+            <Button
+              onClick={onContinue}
+              color='green'
+              leftSection={<IconCircleCheck />}
+              disabled={!hasIdentifier || workbook.rows.length === 0}
+            >
+              Accept Columns
+            </Button>
+          </Group>
         </Group>
-      </Group>
+      </Paper>
 
-      <Alert color='blue' title='Check the columns'>
+      <Alert color='blue' title='Check the columns' icon={<IconInfoCircle />}>
         Select the field for each column, then review the changes. Nothing is
         saved to InvenTree until you start the import in the last step.
       </Alert>
 
       {warnings.length > 0 && (
-        <Alert color='yellow' title='Check these before continuing'>
+        <Alert
+          color='yellow'
+          title='Check these before continuing'
+          icon={<IconExclamationCircle />}
+        >
           <List size='sm'>
             {warnings.map(({ key, message }) => (
               <List.Item key={key}>{message}</List.Item>

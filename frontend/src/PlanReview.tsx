@@ -6,6 +6,7 @@ import {
   Group,
   Loader,
   Pagination,
+  Paper,
   SegmentedControl,
   Select,
   Stack,
@@ -13,6 +14,7 @@ import {
   Table,
   Text
 } from '@mantine/core';
+import { IconArrowLeft, IconCircleCheck } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 
 import { CategoryReview } from './CategoryReview';
@@ -335,34 +337,42 @@ export function PlanReview({
   return (
     <Stack gap='sm'>
       {rowCategory.modal}
-      <Group justify='space-between'>
-        <Stack gap={0}>
+      <Paper p='md'>
+        <Group justify='space-between'>
+          <Stack gap={0}>
+            <Group gap='xs'>
+              <Text fw={600}>Review changes</Text>
+              {loading && <Loader size='xs' aria-label='Checking rows' />}
+            </Group>
+            <Text size='sm' c='dimmed'>
+              {workbook.filename}: {countRows(rows.length)}
+            </Text>
+          </Stack>
           <Group gap='xs'>
-            <Text fw={600}>Review changes</Text>
-            {loading && <Loader size='xs' aria-label='Checking rows' />}
+            <Button
+              variant='default'
+              onClick={onBack}
+              leftSection={<IconArrowLeft />}
+            >
+              Back to columns
+            </Button>
+            <Button
+              // Only continue with what is currently shown to the user
+              disabled={loading || !plan || importable.length === 0}
+              color='green'
+              leftSection={<IconCircleCheck />}
+              onClick={() =>
+                plan &&
+                onContinue({ plan, parts: importable, rows, images: matches })
+              }
+            >
+              {importable.length === importTotal
+                ? `Continue with ${countParts(importTotal)}`
+                : `Continue with ${importable.length} of ${importTotal} parts`}
+            </Button>
           </Group>
-          <Text size='sm' c='dimmed'>
-            {workbook.filename}: {countRows(rows.length)}
-          </Text>
-        </Stack>
-        <Group gap='xs'>
-          <Button variant='default' onClick={onBack}>
-            Back to columns
-          </Button>
-          <Button
-            // Only continue with what is currently shown to the user
-            disabled={loading || !plan || importable.length === 0}
-            onClick={() =>
-              plan &&
-              onContinue({ plan, parts: importable, rows, images: matches })
-            }
-          >
-            {importable.length === importTotal
-              ? `Continue with ${countParts(importTotal)}`
-              : `Continue with ${importable.length} of ${importTotal} parts`}
-          </Button>
         </Group>
-      </Group>
+      </Paper>
 
       <Alert color='blue' title='Check before importing'>
         These rows have not been saved to InvenTree. Parts which have errors or

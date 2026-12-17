@@ -1,4 +1,5 @@
 import { Button, FileButton, Group, Paper, Stack, Text } from '@mantine/core';
+import { IconFileSpreadsheet } from '@tabler/icons-react';
 import { type DragEvent, useState } from 'react';
 
 import { useIgnoreDrop } from './dropFiles';
@@ -46,7 +47,7 @@ export function WorkbookDropzone({
       onDrop={onDrop}
     >
       <Stack align='center' gap='xs'>
-        <Text size='lg'>Drop a parts workbook here</Text>
+        <Text size='lg'>Drop data file here</Text>
         <Text size='sm' c='dimmed'>
           CSV, XLS or XLSX. The first row must contain the column names.
         </Text>
@@ -56,7 +57,11 @@ export function WorkbookDropzone({
             onChange={(file) => file && onFiles([file])}
           >
             {(props) => (
-              <Button {...props} loading={loading}>
+              <Button
+                {...props}
+                loading={loading}
+                leftSection={<IconFileSpreadsheet />}
+              >
                 Select file
               </Button>
             )}
