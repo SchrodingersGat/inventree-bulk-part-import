@@ -2,9 +2,7 @@
 import { defineConfig } from 'vite'
 import { viteExternalsPlugin } from 'vite-plugin-externals'
 import viteConfig, { externalLibs } from './vite.config'
-import InventreeHmrPlugin from '@inventreedb/ui/vite';
-
-
+import react from '@vitejs/plugin-react-swc'
 
 
 /**
@@ -36,9 +34,12 @@ export default defineConfig((cfg) => {
   delete config.optimizeDeps;
 
   config.plugins = [
-    
+    // Share the "fast refresh" runtime of the InvenTree frontend server,
+    // so that changes to the plugin code are shown without reloading the page
+    react({
+      reactRefreshHost: 'http://localhost:5173',
+    }),
     viteExternalsPlugin(externalLibs),
-    InventreeHmrPlugin(),
   ];
 
   return config;

@@ -1,13 +1,15 @@
 """Bulk part importer tool for InvenTree"""
 
+from django.core.validators import MaxValueValidator, MinValueValidator
+from django.utils.translation import gettext_lazy as _
 from plugin import InvenTreePlugin
-
-from plugin.mixins import SettingsMixin, UserInterfaceMixin
+from plugin.mixins import SettingsMixin, UrlsMixin, UserInterfaceMixin
 
 from . import PLUGIN_VERSION
+from .columns import parse_custom_columns
 
 
-class BulkPartImport(SettingsMixin, UserInterfaceMixin, InvenTreePlugin):
+class BulkPartImport(SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenTreePlugin):
     """BulkPartImport - custom InvenTree plugin."""
 
     # Plugin metadata
@@ -22,44 +24,70 @@ class BulkPartImport(SettingsMixin, UserInterfaceMixin, InvenTreePlugin):
     WEBSITE = "https://github.com/schrodingersgat/inventree-bulk-part-import"
     LICENSE = "MIT"
 
-    # Optionally specify supported InvenTree versions
-    # MIN_VERSION = '0.18.0'
-    # MAX_VERSION = '2.0.0'
+    MIN_VERSION = "1.7.0"
 
     # Plugin settings (from SettingsMixin)
-    # Ref: https://docs.inventree.org/en/latest/plugins/mixins/settings/
     SETTINGS = {
-        # Define your plugin settings here...
-        "CUSTOM_VALUE": {
-            "name": "Custom Value",
-            "description": "A custom value",
-            "validator": int,
-            "default": 42,
-        }
+        "MAX_ROWS": {
+            "name": _("Maximum Rows"),
+            "description": _("Maximum number of rows allowed in a workbook"),
+            "validator": [int, MinValueValidator(1), MaxValueValidator(10000)],
+            "default": 2000,
+        },
+        "CATEGORY_REQUIRED": {
+            "name": _("Category Required"),
+            "description": _("New parts cannot be imported without a category"),
+            "validator": bool,
+            "default": True,
+        },
+        "CUSTOM_COLUMNS": {
+            "name": _("Additional Column Names"),
+            "description": _(
+                "Extra column names to recognise, e.g. Drawing Number = ipn; Vendor Code = sku"
+            ),
+            "validator": parse_custom_columns,
+            "default": "",
+        },
     }
 
-    # User interface elements (from UserInterfaceMixin)
-    # Ref: https://docs.inventree.org/en/latest/plugins/mixins/ui/
+    def setup_urls(self):
+        """Return the URLs defined by this plugin."""
+        from django.urls import path
 
-    # Custom UI panels
+        from .views import (
+            ImportPartsView,
+            ParseWorkbookView,
+            PartImageView,
+            PlanImportView,
+            SelectCategoryView,
+            SelectCompanyView,
+        )
+
+        return [
+            path("parse/", ParseWorkbookView.as_view(), name="parse"),
+            path("category/", SelectCategoryView.as_view(), name="category"),
+            path("company/", SelectCompanyView.as_view(), name="company"),
+            path("plan/", PlanImportView.as_view(), name="plan"),
+            path("import/", ImportPartsView.as_view(), name="import"),
+            path("image/", PartImageView.as_view(), name="image"),
+        ]
+
     def get_ui_panels(self, request, context: dict, **kwargs):
-        """Return a list of custom panels to be rendered in the InvenTree user interface."""
+        """Return the import panel, for the parts page and each part category page."""
+        from .permissions import can_import_parts
 
-        panels = []
+        if context.get("target_model") != "partcategory":
+            return []
 
-        # Only display this panel for the 'part' target
-        if context.get("target_model") == "part":
-            panels.append({
-                "key": "bulk-part-import-panel",
-                "title": "Bulk Part Import",
-                "description": "Custom panel description",
-                "icon": "ti:mood-smile:outline",
+        if not can_import_parts(request.user):
+            return []
+
+        return [
+            {
+                "key": "bulk-part-import",
+                "title": _("Part Import"),
+                "description": _("Import parts from a workbook"),
+                "icon": "ti:file-import:outline",
                 "source": self.plugin_static_file("Panel.js:RenderBulkPartImportPanel"),
-                "context": {
-                    # Provide additional context data to the panel
-                    "settings": self.get_settings_dict(),
-                    "foo": "bar",
-                },
-            })
-
-        return panels
+            }
+        ]

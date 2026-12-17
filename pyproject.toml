@@ -17,9 +17,11 @@ authors = [
 readme = "README.md"
 license = "MIT"
 keywords = ["inventree", "plugin"]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = [
-    # Enter your plugin library dependencies here
+    # Both are also installed by InvenTree
+    "openpyxl>=3.1",
+    "xlrd>=2.0",
 ]
 classifiers = [
     "Programming Language :: Python :: 3",
