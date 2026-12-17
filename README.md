@@ -6,7 +6,7 @@ Bulk part importer tool for InvenTree
 
 ### InvenTree Plugin Manager
 
-... todo ...
+Install via the plugin manager in the InvenTree admin center.
 
 ### Command Line 
 
