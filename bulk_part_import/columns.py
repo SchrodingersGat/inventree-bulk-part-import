@@ -35,6 +35,10 @@ FIELDS: dict[str, dict] = {
     },
     "keywords": {"label": _("Keywords"), "columns": ["keywords"]},
     "link": {"label": _("Link"), "columns": ["link", "url"]},
+    "image": {
+        "label": _("Image"),
+        "columns": ["image", "image name", "image file", "image filename", "picture"],
+    },
     "manufacturer": {
         "label": _("Manufacturer"),
         "columns": ["manufacturer", "manufacturer name", "mfr", "mfg"],

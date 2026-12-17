@@ -14,7 +14,8 @@ import {
 } from '@mantine/core';
 import { useState } from 'react';
 
-import type { ImportProgress, ImportResult } from './types';
+import { isImported } from './importParts';
+import type { ImageUpload, ImportProgress, ImportResult } from './types';
 
 const PAGE_SIZE = 50;
 
@@ -30,21 +31,31 @@ const STATUSES: Record<
   unknown: { label: 'No reply', color: 'orange' }
 };
 
-export function isImported({ status }: ImportResult): boolean {
-  return status === 'created' || status === 'updated' || status === 'unchanged';
-}
+const UPLOAD_STATUSES: Record<ImageUpload['status'], string> = {
+  waiting: 'Adding image',
+  saved: 'Image added',
+  exists: 'The existing image was kept',
+  locked: 'The part is locked, so the image was not added',
+  failed: 'Image not added'
+};
 
 /**
  * Display the progress of the import, and the result for each part.
  */
 export function ImportResults({
   progress,
+  uploads,
+  busy,
   remaining,
   onStop,
   onReview,
   onReset
 }: {
   progress: ImportProgress;
+  // The image for each part key
+  uploads: Record<string, ImageUpload>;
+  // Set while failed images are sent again
+  busy: boolean;
   // The number of rows which have not been imported
   remaining: number;
   onStop: () => void;
@@ -57,6 +68,10 @@ export function ImportResults({
   const { total, running, stopping, results, error } = progress;
   const imported = results.filter(isImported);
   const failed = results.filter((result) => !isImported(result));
+
+  const finished = results.filter(
+    ({ part }) => uploads[part.key]?.status !== 'waiting'
+  ).length;
 
   const visible =
     { all: results, imported, failed }[filter as 'all' | 'imported'] ?? results;
@@ -86,11 +101,13 @@ export function ImportResults({
             </Button>
           ) : (
             <>
-              <Button variant='default' onClick={onReset}>
+              <Button variant='default' disabled={busy} onClick={onReset}>
                 Import another file
               </Button>
               {remaining > 0 && (
-                <Button onClick={onReview}>Review remaining rows</Button>
+                <Button disabled={busy} onClick={onReview}>
+                  Review remaining rows
+                </Button>
               )}
             </>
           )}
@@ -99,7 +116,7 @@ export function ImportResults({
 
       <Progress
         aria-label='Import progress'
-        value={total > 0 ? (results.length / total) * 100 : 100}
+        value={total > 0 ? (finished / total) * 100 : 100}
         animated={running}
         color={failed.length > 0 ? 'orange' : 'green'}
       />
@@ -188,6 +205,18 @@ export function ImportResults({
                     </Table.Td>
                     <Table.Td>
                       <Text size='sm'>{message}</Text>
+                      {uploads[part.key] && (
+                        <Text
+                          size='sm'
+                          c={
+                            uploads[part.key].status === 'failed'
+                              ? 'red'
+                              : 'dimmed'
+                          }
+                        >
+                          {UPLOAD_STATUSES[uploads[part.key].status]}
+                        </Text>
+                      )}
                     </Table.Td>
                   </Table.Tr>
                 );

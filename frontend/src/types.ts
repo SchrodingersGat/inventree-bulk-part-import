@@ -50,6 +50,8 @@ export interface ExistingPart {
   revision: string;
   description: string;
   active: boolean;
+  // Whether an image can be added. An existing image is never replaced.
+  image_status: 'none' | 'exists' | 'locked';
 }
 
 export interface PlanProblem {
@@ -78,6 +80,8 @@ export interface PlannedPart {
     revision: string;
     description: string | null;
     category: string | null;
+    // The name of the image file, if the workbook provides one
+    image: string | null;
   };
   part: ExistingPart | null;
   candidates: ExistingPart[];
@@ -128,6 +132,34 @@ export interface ImportPlan {
   >;
   // New parts cannot be imported without a category
   category_required: boolean;
+  // The largest file which can be uploaded, in MB
+  max_upload_size: number;
+}
+
+// An image which was added by the user. It is not uploaded until its part is imported.
+export interface ImageFile {
+  // The path of the file, if a folder was added
+  id: string;
+  file: File;
+}
+
+// The image for a single part
+export interface PartImage {
+  // Uploaded if the part is imported
+  image: ImageFile | null;
+  // The reason that an image is not used, if the user can correct this
+  message: string | null;
+  // The reason that an image cannot be added to this part
+  blocked?: string;
+}
+
+export interface ImageUpload {
+  // The existing part
+  pk: number;
+  part: PlannedPart;
+  image: ImageFile;
+  status: 'waiting' | 'saved' | 'exists' | 'locked' | 'failed';
+  message: string;
 }
 
 export interface PartDecision {
@@ -160,6 +192,8 @@ export interface ReviewState {
   failures: Record<string, string>;
   parts: Record<string, PartDecision>;
   companies: Record<string, CompanyDecision>;
+  // The image selected for each part, or null to not use one
+  images: Record<string, string | null>;
 }
 
 // The parts which are ready to import, once the review is complete
@@ -167,6 +201,7 @@ export interface ReviewedImport {
   plan: ImportPlan;
   parts: PlannedPart[];
   rows: PlanRow[];
+  images: Map<string, PartImage>;
 }
 
 export interface ImportResult {

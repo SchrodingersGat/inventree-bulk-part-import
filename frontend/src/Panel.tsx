@@ -5,11 +5,14 @@ import {
 import { Alert, Divider, Stack, Stepper } from '@mantine/core';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { FailedImages } from './FailedImages';
 import { ImportPreview } from './ImportPreview';
-import { ImportResults, isImported } from './ImportResults';
-import { importParts } from './importParts';
+import { ImportResults } from './ImportResults';
+import { importParts, isImported, uploadImages } from './importParts';
 import { PlanReview } from './PlanReview';
 import type {
+  ImageFile,
+  ImageUpload,
   ImportProgress,
   ImportResult,
   PlannedPart,
@@ -50,7 +53,8 @@ function createReview(context: InvenTreePluginContext): ReviewState {
     imported: [],
     failures: {},
     parts: {},
-    companies: {}
+    companies: {},
+    images: {}
   };
 }
 
@@ -70,7 +74,16 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [images, setImages] = useState<ImageFile[]>([]);
+  // The image for each part which has been imported
+  const [uploads, setUploads] = useState<Record<string, ImageUpload>>({});
+  const [retrying, setRetrying] = useState<boolean>(false);
+
   const importing = progress?.running ?? false;
+  const saving = importing || retrying;
+  const failedUploads = Object.values(uploads).filter(
+    ({ status }) => status === 'failed'
+  );
   const stopRequested = useRef<boolean>(false);
 
   // If the user moves to another page, the import stops after the current batch
@@ -84,7 +97,7 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
 
   // Ask the user to confirm before the browser is closed during an import
   useEffect(() => {
-    if (!importing) {
+    if (!saving) {
       return;
     }
 
@@ -92,10 +105,31 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
     window.addEventListener('beforeunload', confirmLeave);
 
     return () => window.removeEventListener('beforeunload', confirmLeave);
-  }, [importing]);
+  }, [saving]);
+
+  const onUpload = (upload: ImageUpload) =>
+    setUploads((current) => ({ ...current, [upload.part.key]: upload }));
+
+  const retryImages = async () => {
+    setRetrying(true);
+    stopRequested.current = false;
+
+    await uploadImages({
+      context,
+      // The file may have been replaced since the last attempt
+      uploads: failedUploads.map((upload) => ({
+        ...upload,
+        image: images.find(({ id }) => id === upload.image.id) ?? upload.image
+      })),
+      shouldStop: () => stopRequested.current,
+      onUpload
+    });
+
+    setRetrying(false);
+  };
 
   const startImport = async (
-    { plan, rows }: ReviewedImport,
+    { plan, rows, images }: ReviewedImport,
     parts: PlannedPart[]
   ) => {
     // The review is repeated before anything else can be imported
@@ -145,8 +179,10 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
       parts,
       rows,
       review,
+      images,
       shouldStop: () => stopRequested.current,
-      onResults
+      onResults,
+      onUpload
     });
 
     setProgress((current) => current && { ...current, running: false, error });
@@ -172,6 +208,7 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
       const loaded: Workbook = response.data;
       setFields(loaded.columns.map((column) => column.field));
       setReview(createReview(context));
+      setUploads({});
       setReviewing(false);
       setWorkbook(loaded);
     } catch (err) {
@@ -191,6 +228,8 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
     content = (
       <ImportResults
         progress={progress}
+        uploads={uploads}
+        busy={retrying}
         remaining={
           workbook.rows.length -
           new Set([...review.imported, ...review.removed]).size
@@ -203,6 +242,7 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
         onReset={() => {
           setProgress(null);
           setWorkbook(null);
+          setImages([]);
         }}
       />
     );
@@ -224,6 +264,8 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
         workbook={workbook}
         fields={fields}
         review={review}
+        images={images}
+        onImagesChange={setImages}
         onReviewChange={setReview}
         onBack={() => setReviewing(false)}
         onContinue={setReviewed}
@@ -288,6 +330,13 @@ function BulkPartImportPanel({ context }: { context: InvenTreePluginContext }) {
         />
       </Stepper>
       <Divider />
+      {workbook && !importing && (retrying || failedUploads.length > 0) && (
+        <FailedImages
+          uploads={failedUploads}
+          busy={retrying}
+          onRetry={retryImages}
+        />
+      )}
       {content}
     </Stack>
   );

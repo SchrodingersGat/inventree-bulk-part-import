@@ -24,7 +24,15 @@ from part.models import Part, PartCategory
 UPDATE_FIELDS = ["description", "assembly"]
 
 # Fields which describe the part itself, so rows for the same part must agree
-PART_FIELDS = ["description", "assembly", "category", "units", "keywords", "link"]
+PART_FIELDS = [
+    "description",
+    "assembly",
+    "category",
+    "units",
+    "keywords",
+    "link",
+    "image",
+]
 
 # The name of each field on the Part model, where it is different
 MODEL_FIELDS = {"ipn": "IPN"}
@@ -64,6 +72,21 @@ def match_text(model, field_name: str, values: Iterable[str]):
     )
 
 
+def get_image_status(part: Part) -> str:
+    """Determine if an image can be added to an existing part.
+
+    Returns:
+        'exists' if it already has an image, 'locked' if it is locked, or 'none'
+    """
+    if part.image:
+        return "exists"
+
+    if part.locked and get_global_setting("PART_ENABLE_LOCKING", create=False):
+        return "locked"
+
+    return "none"
+
+
 def describe_part(part: Part) -> dict[str, Any]:
     """Return the details of an existing part, for display to the user."""
     return {
@@ -73,6 +96,7 @@ def describe_part(part: Part) -> dict[str, Any]:
         "revision": part.revision or "",
         "description": part.description,
         "active": part.active,
+        "image_status": get_image_status(part),
     }
 
 
@@ -567,7 +591,9 @@ class ImportPlanner:
         else:
             entry["status"] = "decision"
             entry["message"] = str(
-                _("This company does not exist. Confirm that it should be created.")
+                _(
+                    "This company does not exist. Create it, select an existing company, or leave it out."
+                )
             )
 
     def find_similar_companies(self, name: str) -> list[dict]:

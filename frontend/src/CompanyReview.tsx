@@ -222,12 +222,28 @@ export function CompanyReview({
                       </Text>
                     </Table.Td>
                     <Table.Td>
-                      <Text
-                        size='sm'
-                        c={company.status === 'error' ? 'red' : undefined}
-                      >
-                        {describeAction(company)}
-                      </Text>
+                      {company.status === 'decision' ? (
+                        <>
+                          <Text
+                            size='sm'
+                            fs='italic'
+                            fw={700}
+                            c='light-dark(var(--mantine-color-red-9), var(--mantine-color-red-4))'
+                          >
+                            ⚠ No decision has been made for this company
+                          </Text>
+                          <Text size='sm' fs='italic'>
+                            {company.message}
+                          </Text>
+                        </>
+                      ) : (
+                        <Text
+                          size='sm'
+                          c={company.status === 'error' ? 'red' : undefined}
+                        >
+                          {describeAction(company)}
+                        </Text>
+                      )}
                       {company.action === 'use' &&
                         company.new_roles.map((role) => (
                           <Badge key={role} color='orange' variant='light'>

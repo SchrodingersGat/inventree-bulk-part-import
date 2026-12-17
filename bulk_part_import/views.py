@@ -2,11 +2,14 @@
 
 from common.settings import get_global_setting
 from company.models import Company
+from django.db import transaction
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
+from part.models import Part
+from part.serializers import PartThumbSerializerUpdate
 from plugin import registry
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.generics import GenericAPIView
 from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.response import Response
@@ -15,16 +18,33 @@ from .columns import parse_custom_columns
 from .importer import PartImporter
 from .parse import parse_workbook
 from .permissions import PartImportPermission, check_request_permission
-from .plan import ImportPlanner
+from .plan import ImportPlanner, get_image_status
 from .serializers import (
     CategorySerializer,
     CompanySerializer,
     ImportRequestSerializer,
     ParseRequestSerializer,
     ParseResponseSerializer,
+    PartImageSerializer,
     PlanRequestSerializer,
 )
 from .workbook import WorkbookError
+
+
+def get_max_upload_size() -> int:
+    """Return the maximum size of an uploaded file, in MB."""
+    return int(get_global_setting("INVENTREE_UPLOAD_MAX_SIZE", create=False))
+
+
+def check_file_size(name: str, file) -> None:
+    """Check the size of an uploaded file, before it is read into memory."""
+    max_size = get_max_upload_size()
+
+    if getattr(file, "size", 0) > max_size * 1024 * 1024:
+        raise ValidationError({
+            name: _("The file is larger than the upload limit of %(limit)s MB")
+            % {"limit": max_size}
+        })
 
 
 class ParseWorkbookView(GenericAPIView):
@@ -44,14 +64,7 @@ class ParseWorkbookView(GenericAPIView):
         serializer.is_valid(raise_exception=True)
 
         file = serializer.validated_data["file"]
-        max_size = int(get_global_setting("INVENTREE_UPLOAD_MAX_SIZE", create=False))
-
-        # Check the size before the file is read into memory
-        if file.size > max_size * 1024 * 1024:
-            raise ValidationError({
-                "file": _("The file is larger than the upload limit of %(limit)s MB")
-                % {"limit": max_size}
-            })
+        check_file_size("file", file)
 
         plugin = registry.get_plugin("bulk-part-import")
 
@@ -169,7 +182,10 @@ class PlanImportView(GenericAPIView):
         data = self.validate_request(request)
         planner = ImportPlanner(data["rows"], **self.get_options(request, data))
 
-        return Response(planner.build())
+        return Response({
+            **planner.build(),
+            "max_upload_size": get_max_upload_size(),
+        })
 
 
 class ImportPartsView(PlanImportView):
@@ -187,3 +203,46 @@ class ImportPartsView(PlanImportView):
         importer = PartImporter(request, data["rows"], self.get_options(request, data))
 
         return Response({"results": importer.run(data["approved"])})
+
+
+class PartImageView(GenericAPIView):
+    """Add an image to a part which was imported. An existing image is never replaced."""
+
+    permission_classes = [PartImportPermission]
+    parser_classes = [MultiPartParser]
+    serializer_class = PartImageSerializer
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    def post(self, request, *args, **kwargs):
+        """Save the image."""
+        if not check_request_permission(request, Part, "change"):
+            raise PermissionDenied(_("You do not have permission to edit parts"))
+
+        check_file_size("image", request.data.get("image"))
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        with transaction.atomic():
+            # If a request is repeated, the second one waits for the first
+            part = (
+                Part.objects.select_for_update(of=("self",))
+                .filter(pk=data["part"])
+                .first()
+            )
+
+            if not part:
+                raise NotFound(_("The part was not found"))
+
+            status = get_image_status(part)
+
+            if status == "none":
+                # The content was read when it was checked
+                data["image"].seek(0)
+                update = PartThumbSerializerUpdate(part, data={"image": data["image"]})
+                update.is_valid(raise_exception=True)
+                update.save()
+                status = "saved"
+
+        return Response({"status": status})

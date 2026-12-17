@@ -254,6 +254,8 @@ class PartPlanTests(PlanTestCase):
 
     def test_validation(self):
         """Values are checked using the rules from InvenTree."""
+        # InvenTree 1.7 cannot save a part with no IPN if there is a pattern
+        Part.objects.create(name="Plate", IPN="PL-1", description="Old")
         InvenTreeSetting.set_setting("PART_IPN_REGEX", r"^[A-Z]+-\d+$", None)
 
         for row, field in [
@@ -265,9 +267,18 @@ class PartPlanTests(PlanTestCase):
             with self.subTest(field=field):
                 result = self.plan_one(row)
                 self.assertEqual(result["status"], "error")
-                self.assertIn(field, [p["field"] for p in result["problems"]])
+                problems = [p for p in result["problems"] if p["level"] == "error"]
 
-        Part.objects.create(name="Plate", description="Old")
+                # InvenTree 1.7 does not specify the field for an invalid IPN
+                self.assertTrue(
+                    any(
+                        p["field"] == field
+                        or (field == "ipn" and "IPN must match" in p["message"])
+                        for p in problems
+                    ),
+                    problems,
+                )
+
         result = self.plan_one({"name": "Plate", "description": "x" * 251})
         self.assertIn("invalid_value", self.codes(result, "error"))
 

@@ -19,11 +19,15 @@ import { CategoryReview } from './CategoryReview';
 import { CategorySelect, useRowCategory } from './CategorySelect';
 import { CompanyReview } from './CompanyReview';
 import { EditRowsModal } from './EditRowsModal';
+import { ImageReview } from './ImageReview';
 import { getPlanOptions } from './importParts';
+import { matchImages } from './matchImages';
 import { describePart, PartChanges } from './PartChanges';
 import type {
+  ImageFile,
   ImportPlan,
   PartDecision,
+  PartImage,
   PlannedPart,
   PlanRow,
   ReviewedImport,
@@ -51,7 +55,12 @@ function needsCategory(part: PlannedPart): boolean {
   return part.problems.some(({ code }) => code === 'category_required');
 }
 
-function getCategory(part: PlannedPart): Category {
+function getCategory(part: PlannedPart, match?: PartImage): Category {
+  // The server does not know about the image
+  if (part.status === 'ready' && part.action === 'none' && match?.image) {
+    return 'update';
+  }
+
   return part.status === 'ready' ? (part.action as Category) : part.status;
 }
 
@@ -115,7 +124,9 @@ export function PlanReview({
   workbook,
   fields,
   review,
+  images,
   onReviewChange,
+  onImagesChange,
   onBack,
   onContinue
 }: {
@@ -123,6 +134,8 @@ export function PlanReview({
   workbook: Workbook;
   fields: (string | null)[];
   review: ReviewState;
+  images: ImageFile[];
+  onImagesChange: (images: ImageFile[]) => void;
   onReviewChange: (update: (current: ReviewState) => ReviewState) => void;
   onBack: () => void;
   onContinue: (selection: ReviewedImport) => void;
@@ -146,8 +159,8 @@ export function PlanReview({
   );
 
   // Apply the selected columns, and any changes made by the user
-  const rows: PlanRow[] = useMemo(() => {
-    const excluded = new Set([...review.removed, ...review.imported]);
+  const allRows: PlanRow[] = useMemo(() => {
+    const excluded = new Set(review.removed);
 
     return workbook.rows
       .filter(({ line }) => !excluded.has(line))
@@ -162,7 +175,24 @@ export function PlanReview({
 
         return { line, data: { ...data, ...review.edits[line] } };
       });
-  }, [workbook, fields, review.removed, review.imported, review.edits]);
+  }, [workbook, fields, review.removed, review.edits]);
+
+  const rows: PlanRow[] = useMemo(() => {
+    const imported = new Set(review.imported);
+    return allRows.filter(({ line }) => !imported.has(line));
+  }, [allRows, review.imported]);
+
+  const { matches, unused } = useMemo(
+    () =>
+      matchImages({
+        images,
+        parts: plan?.parts ?? [],
+        rows: allRows,
+        decisions: review.images,
+        maxSize: plan?.max_upload_size ?? 0
+      }),
+    [images, plan, allRows, review.images]
+  );
 
   useEffect(() => {
     if (rows.length === 0) {
@@ -257,17 +287,48 @@ export function PlanReview({
     (part) => part.status !== 'skipped' && needsCategory(part)
   ).length;
 
+  const selectImage = (key: string, image: string | null) =>
+    onReviewChange((current) => ({
+      ...current,
+      images: { ...current.images, [key]: image }
+    }));
+
+  const imageOptions = useMemo(() => images.map(({ id }) => id), [images]);
+
+  const groups: Record<Category, PlannedPart[]> = {
+    create: [],
+    update: [],
+    none: [],
+    decision: [],
+    error: [],
+    skipped: []
+  };
+
+  for (const part of plan?.parts ?? []) {
+    groups[getCategory(part, matches.get(part.key))].push(part);
+  }
+
+  const imageProblems = (plan?.parts ?? []).filter(
+    ({ key }) => matches.get(key)?.message
+  );
+
   // Parts with errors or open questions are left in the review
-  const importable = (plan?.parts ?? []).filter(
-    ({ status, action }) =>
-      status === 'ready' && (action === 'create' || action === 'update')
+  const importable = (plan?.parts ?? []).filter((part) =>
+    ['create', 'update'].includes(getCategory(part, matches.get(part.key)))
   );
   const importTotal =
-    importable.length + (plan ? plan.summary.decision + plan.summary.error : 0);
+    importable.length + groups.decision.length + groups.error.length;
 
-  const visible = (plan?.parts ?? []).filter(
-    (part) => filter === 'all' || getCategory(part) === filter
-  );
+  // This option is removed once every image has been corrected
+  const currentFilter =
+    filter === 'images' && imageProblems.length === 0 ? 'all' : filter;
+
+  const visible =
+    currentFilter === 'all'
+      ? (plan?.parts ?? [])
+      : currentFilter === 'images'
+        ? imageProblems
+        : groups[currentFilter as Category];
   const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
 
@@ -292,7 +353,8 @@ export function PlanReview({
             // Only continue with what is currently shown to the user
             disabled={loading || !plan || importable.length === 0}
             onClick={() =>
-              plan && onContinue({ plan, parts: importable, rows })
+              plan &&
+              onContinue({ plan, parts: importable, rows, images: matches })
             }
           >
             {importable.length === importTotal
@@ -398,9 +460,18 @@ export function PlanReview({
             }
           />
 
+          <ImageReview
+            images={images}
+            unused={unused}
+            parts={plan.parts}
+            matches={matches}
+            onImagesChange={onImagesChange}
+            onAssign={selectImage}
+          />
+
           <SegmentedControl
             aria-label='Filter parts'
-            value={filter}
+            value={currentFilter}
             onChange={(value) => {
               setFilter(value);
               setPage(1);
@@ -409,8 +480,16 @@ export function PlanReview({
               { value: 'all', label: `All (${plan.parts.length})` },
               ...Object.entries(CATEGORIES).map(([value, { label }]) => ({
                 value,
-                label: `${label} (${plan.summary[value as Category]})`
-              }))
+                label: `${label} (${groups[value as Category].length})`
+              })),
+              ...(imageProblems.length > 0
+                ? [
+                    {
+                      value: 'images',
+                      label: `Images to check (${imageProblems.length})`
+                    }
+                  ]
+                : [])
             ]}
           />
 
@@ -429,7 +508,8 @@ export function PlanReview({
                 {visible
                   .slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
                   .map((part) => {
-                    const { label, color } = CATEGORIES[getCategory(part)];
+                    const { label, color } =
+                      CATEGORIES[getCategory(part, matches.get(part.key))];
                     const { ipn, name, revision } = part.data;
                     const updating = isPartUpdating(part);
 
@@ -472,7 +552,35 @@ export function PlanReview({
                                 Not imported: {review.failures[part.key]}
                               </Text>
                             )}
-                            <PartChanges part={part} labels={labels} />
+                            <PartChanges
+                              part={part}
+                              labels={labels}
+                              match={matches.get(part.key)}
+                              selectImage={
+                                images.length > 0 &&
+                                part.status !== 'skipped' &&
+                                (part.part?.image_status ?? 'none') ===
+                                  'none' && (
+                                  <Select
+                                    size='xs'
+                                    aria-label={`Image for ${name || ipn}`}
+                                    placeholder='No image'
+                                    searchable
+                                    clearable
+                                    limit={50}
+                                    nothingFoundMessage='No images found'
+                                    disabled={updating}
+                                    data={imageOptions}
+                                    value={
+                                      matches.get(part.key)?.image?.id ?? null
+                                    }
+                                    onChange={(image) =>
+                                      selectImage(part.key, image)
+                                    }
+                                  />
+                                )
+                              }
+                            />
                             {part.status !== 'skipped' &&
                               needsCategory(part) && (
                                 <Button

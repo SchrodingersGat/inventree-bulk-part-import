@@ -28,7 +28,7 @@ The file size is limited by the InvenTree *Upload Size Limit* setting.
 
 ## Usage
 
-Open the **Part Import** panel on the Parts page, or on any part category page. Drop a workbook onto the panel, then check the field selected for each column and press **Review changes**. To try it, use [demo/demo_parts.xlsx](demo/demo_parts.xlsx), which contains invented data.
+Open the **Part Import** panel on the Parts page, or on any part category page. Drop a workbook onto the panel, then check the field selected for each column and press **Review changes**. To try it, use [demo/demo_parts.xlsx](demo/demo_parts.xlsx), which contains invented data, along with the [demo/images](demo/images) folder.
 
 The review lists each part which would be created or updated:
 
@@ -40,11 +40,26 @@ The review lists each part which would be created or updated:
 
 Rows can be edited, skipped or removed. The workbook itself is not changed, and the review is lost if you leave the page.
 
+### Images
+
+Drop images (or a folder of images) onto the review, as PNG, JPEG, GIF, WebP or BMP files. They are optional, and stay in the browser until the part is imported.
+
+- If the workbook has an *Image* column, only the image with that name is used. Any folder in the name is ignored.
+- Otherwise, the file name must be the same as the IPN, or the name of the part. Upper / lower case and the file extension are ignored. Characters which are not allowed in a file name, such as `/`, can be replaced by `_` or `-`.
+- If more than one image matches a part, or an image matches more than one part, select the image to use.
+- An image can be selected for any part which does not have one. An existing image is never replaced, and the image of a locked part is not changed.
+
+Each image is uploaded after its part is saved. If this fails, the part is still imported, and the image can be sent again. Images which are embedded in the workbook are not read.
+
+### Import
+
 Press **Continue** to list the parts which are ready, then select which of them to import. Nothing is saved until you press **Import selected parts**. Parts which are not selected, or which have errors or open questions, stay in the review.
 
 Each part is saved separately, along with its manufacturer and supplier parts. If anything fails, nothing is saved for that part and the others continue. If a record was changed by somebody else after the review, the part has to be checked again. Importing the same workbook again does not create duplicates.
 
-Keep the page open until the import has finished. It takes a few minutes for 2000 parts. Images and attachments are not supported yet.
+Keep the page open until the import has finished. It takes a few minutes for 2000 parts. Attachments are not supported yet.
+
+### API
 
 Workbooks can also be read via the API:
 
@@ -72,6 +87,8 @@ Each part and company in the response has a `key`, which is used to send a decis
 ```
 
 The `fingerprint` is provided by `plan/`. The plan is calculated again before each part is saved, and the part is not saved if it is different. The response contains a `status` for each part: `created`, `updated`, `unchanged`, `changed` (check it again) or `failed`. To create a company which is used by more than one request, include its `roles` in the company decision.
+
+`POST /plugin/bulk-part-import/image/` adds an image to a part which has no image, with the `part` (ID) and `image` fields. The response contains a `status`: `saved`, `exists` or `locked`.
 
 Only the active sheet of an Excel file is read. The first row which is not blank must contain the column names.
 

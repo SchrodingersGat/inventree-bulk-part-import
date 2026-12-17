@@ -1,8 +1,10 @@
 import type { InvenTreePluginContext } from '@inventreedb/ui';
 
 import type {
+  ImageUpload,
   ImportPlan,
   ImportResult,
+  PartImage,
   PlannedPart,
   PlanRow,
   ReviewState
@@ -10,6 +12,7 @@ import type {
 import { getErrorMessage } from './utils';
 
 const IMPORT_URL = '/plugin/bulk-part-import/import/';
+const IMAGE_URL = '/plugin/bulk-part-import/image/';
 const IMPORT_TIMEOUT = 90 * 1000;
 
 // The server accepts up to 25, but a smaller number gives smoother progress
@@ -26,6 +29,59 @@ export function getPlanOptions(review: ReviewState) {
   };
 }
 
+export function isImported({ status }: ImportResult): boolean {
+  return status === 'created' || status === 'updated' || status === 'unchanged';
+}
+
+/**
+ * Upload images one at a time. The parts have already been saved.
+ */
+export async function uploadImages({
+  context,
+  uploads,
+  shouldStop,
+  onUpload
+}: {
+  context: InvenTreePluginContext;
+  uploads: ImageUpload[];
+  shouldStop: () => boolean;
+  onUpload: (upload: ImageUpload) => void;
+}) {
+  // Display all of these as waiting
+  for (const upload of uploads) {
+    onUpload({ ...upload, status: 'waiting', message: '' });
+  }
+
+  for (const upload of uploads) {
+    if (shouldStop()) {
+      onUpload({
+        ...upload,
+        status: 'failed',
+        message: 'The import was stopped'
+      });
+      continue;
+    }
+
+    const data = new FormData();
+    data.append('part', String(upload.pk));
+    data.append('image', upload.image.file);
+
+    try {
+      const response = await context.api.post(IMAGE_URL, data, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: IMPORT_TIMEOUT
+      });
+      onUpload({ ...upload, status: response.data.status, message: '' });
+    } catch (error) {
+      onUpload({
+        ...upload,
+        status: 'failed',
+        message: getErrorMessage(error, 'The image could not be uploaded')
+      });
+    }
+  }
+}
+
 /**
  * Import the parts in small batches, one after the other.
  *
@@ -37,16 +93,20 @@ export async function importParts({
   parts,
   rows,
   review,
+  images,
   shouldStop,
-  onResults
+  onResults,
+  onUpload
 }: {
   context: InvenTreePluginContext;
   plan: ImportPlan;
   parts: PlannedPart[];
   rows: PlanRow[];
   review: ReviewState;
+  images: Map<string, PartImage>;
   shouldStop: () => boolean;
   onResults: (results: ImportResult[]) => void;
+  onUpload: (upload: ImageUpload) => void;
 }): Promise<string | null> {
   for (let start = 0; start < parts.length; start += BATCH_SIZE) {
     if (shouldStop()) {
@@ -55,6 +115,8 @@ export async function importParts({
 
     const batch = parts.slice(start, start + BATCH_SIZE);
     const lines = new Set(batch.flatMap((part) => part.lines));
+
+    let results: ImportResult[];
 
     try {
       const response = await context.api.post(
@@ -83,14 +145,12 @@ export async function importParts({
 
       const byKey = new Map(batch.map((part) => [part.key, part]));
 
-      onResults(
-        response.data.results.map((result: any) => ({
-          part: byKey.get(result.key),
-          status: result.status,
-          pk: result.part,
-          message: result.message
-        }))
-      );
+      results = response.data.results.map((result: any) => ({
+        part: byKey.get(result.key),
+        status: result.status,
+        pk: result.part,
+        message: result.message
+      }));
     } catch (error: any) {
       const message = getErrorMessage(
         error,
@@ -103,6 +163,20 @@ export async function importParts({
 
       return `${message}. The import has stopped, and some parts may have been saved. Review the remaining rows to see what is left. It is safe to try again, as nothing is created twice.`;
     }
+
+    onResults(results);
+
+    await uploadImages({
+      context,
+      uploads: results.filter(isImported).flatMap(({ part, pk }) => {
+        const image = images.get(part.key)?.image;
+        return image && pk
+          ? [{ part, pk, image, status: 'waiting' as const, message: '' }]
+          : [];
+      }),
+      shouldStop,
+      onUpload
+    });
   }
 
   return null;

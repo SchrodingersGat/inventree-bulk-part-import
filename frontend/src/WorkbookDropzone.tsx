@@ -1,5 +1,7 @@
 import { Button, FileButton, Group, Paper, Stack, Text } from '@mantine/core';
-import { type DragEvent, useEffect, useState } from 'react';
+import { type DragEvent, useState } from 'react';
+
+import { useIgnoreDrop } from './dropFiles';
 
 const FILE_TYPES = '.csv,.xls,.xlsx';
 
@@ -15,18 +17,7 @@ export function WorkbookDropzone({
 }) {
   const [dragging, setDragging] = useState<boolean>(false);
 
-  // A file dropped outside this area would otherwise replace the InvenTree page
-  useEffect(() => {
-    const ignore = (event: Event) => event.preventDefault();
-
-    window.addEventListener('dragover', ignore);
-    window.addEventListener('drop', ignore);
-
-    return () => {
-      window.removeEventListener('dragover', ignore);
-      window.removeEventListener('drop', ignore);
-    };
-  }, []);
+  useIgnoreDrop();
 
   const onDrop = (event: DragEvent) => {
     event.preventDefault();

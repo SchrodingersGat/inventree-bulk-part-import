@@ -57,6 +57,7 @@ class BulkPartImport(SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenTreePlug
         from .views import (
             ImportPartsView,
             ParseWorkbookView,
+            PartImageView,
             PlanImportView,
             SelectCategoryView,
             SelectCompanyView,
@@ -68,6 +69,7 @@ class BulkPartImport(SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenTreePlug
             path("company/", SelectCompanyView.as_view(), name="company"),
             path("plan/", PlanImportView.as_view(), name="plan"),
             path("import/", ImportPartsView.as_view(), name="import"),
+            path("image/", PartImageView.as_view(), name="image"),
         ]
 
     def get_ui_panels(self, request, context: dict, **kwargs):

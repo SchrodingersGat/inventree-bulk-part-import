@@ -1,7 +1,8 @@
 import { Badge, Stack, Table, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 
-import type { ExistingPart, PlannedPart } from './types';
+import { ImageThumbnail } from './ImageThumbnail';
+import type { ExistingPart, PartImage, PlannedPart } from './types';
 
 const PROBLEM_COLORS = {
   error: 'red',
@@ -30,24 +31,30 @@ const CHANGE_TYPES = {
   link: { label: 'Link', color: 'blue' }
 };
 
-function ChangeRow({
+export function ChangeRow({
   type,
   item,
   children
 }: {
-  type: keyof typeof CHANGE_TYPES;
+  // Not provided if this is not a change
+  type?: keyof typeof CHANGE_TYPES;
   item: string;
   // The remaining table cells
   children: ReactNode;
 }) {
-  const { label, color } = CHANGE_TYPES[type];
-
   return (
     <Table.Tr>
       <Table.Td w={80}>
-        <Badge size='sm' variant='light' color={color} miw='max-content'>
-          {label}
-        </Badge>
+        {type && (
+          <Badge
+            size='sm'
+            variant='light'
+            color={CHANGE_TYPES[type].color}
+            miw='max-content'
+          >
+            {CHANGE_TYPES[type].label}
+          </Badge>
+        )}
       </Table.Td>
       <Table.Td w={150} c='dimmed'>
         {item}
@@ -62,10 +69,15 @@ function ChangeRow({
  */
 export function PartChanges({
   part,
-  labels
+  labels,
+  match,
+  selectImage
 }: {
   part: PlannedPart;
   labels: Record<string, string>;
+  match?: PartImage;
+  // Allows the user to select a different image
+  selectImage?: ReactNode;
 }) {
   if (part.action === 'skip') {
     return null;
@@ -79,6 +91,8 @@ export function PartChanges({
   );
   const hasChanges =
     part.action === 'create' ||
+    !!match?.image ||
+    !!selectImage ||
     part.changes.length + manufacturerParts.length + supplierParts.length > 0;
 
   return (
@@ -147,8 +161,26 @@ export function PartChanges({
                 </Table.Td>
               </ChangeRow>
             ))}
+            {(match?.image || selectImage) && (
+              <ChangeRow type={match?.image ? 'new' : undefined} item='Image'>
+                <Table.Td>
+                  {match?.image && <ImageThumbnail image={match.image} />}
+                </Table.Td>
+                <Table.Td>{selectImage ?? match?.image?.id}</Table.Td>
+              </ChangeRow>
+            )}
           </Table.Tbody>
         </Table>
+      )}
+      {match?.message && (
+        <Text size='sm' c={PROBLEM_COLORS.warning}>
+          Image: {match.message}
+        </Text>
+      )}
+      {match?.blocked && (
+        <Text size='sm' c='dimmed'>
+          Image: {match.blocked}
+        </Text>
       )}
       {part.problems.map((problem, index) => (
         <Text key={index} size='sm' c={PROBLEM_COLORS[problem.level]}>

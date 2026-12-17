@@ -61,6 +61,13 @@ export function ImportPreview({
     ({ key, action }) => action === 'create' && usedCompanies.has(key)
   );
 
+  const imageCount = selectedParts.filter(
+    ({ key }) => reviewed.images.get(key)?.image
+  ).length;
+  const imageProblems = selectedParts.filter(
+    ({ key }) => reviewed.images.get(key)?.message
+  ).length;
+
   const toggle = (key: string) =>
     setSelected((current) => {
       const next = new Set(current);
@@ -105,6 +112,13 @@ export function ImportPreview({
         {newCompanies.length > 0 && (
           <Text size='sm'>
             New companies: {newCompanies.map(({ name }) => name).join(', ')}
+          </Text>
+        )}
+        {imageCount > 0 && <Text size='sm'>Images to add: {imageCount}</Text>}
+        {imageProblems > 0 && (
+          <Text size='sm'>
+            {countParts(imageProblems)} will be imported without an image, as it
+            is missing, unclear or too large. Go back to the review to fix this.
           </Text>
         )}
       </Alert>
@@ -181,7 +195,11 @@ export function ImportPreview({
                       </Text>
                     </Table.Td>
                     <Table.Td miw={480} style={{ overflowWrap: 'anywhere' }}>
-                      <PartChanges part={part} labels={labels} />
+                      <PartChanges
+                        part={part}
+                        labels={labels}
+                        match={reviewed.images.get(part.key)}
+                      />
                     </Table.Td>
                   </Table.Tr>
                 );

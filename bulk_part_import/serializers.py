@@ -1,11 +1,19 @@
 """API serializers for the BulkPartImport plugin."""
 
 from company.models import Company
+from django.core.validators import FileExtensionValidator
 from django.utils.translation import gettext_lazy as _
 from part.models import PartCategory
 from rest_framework import serializers
 
 from .columns import FIELDS
+
+# Image types which can be displayed by a browser. SVG files can contain scripts.
+IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "bmp"]
+IMAGE_FORMATS = ["PNG", "JPEG", "GIF", "WEBP", "BMP"]
+
+# Larger images use too much memory when the thumbnails are created
+MAX_IMAGE_PIXELS = 90_000_000
 
 
 class ParseRequestSerializer(serializers.Serializer):
@@ -176,3 +184,23 @@ class ImportRequestSerializer(PlanRequestSerializer):
             raise serializers.ValidationError(_("Each part must be unique"))
 
         return approved
+
+
+class PartImageSerializer(serializers.Serializer):
+    """An image to add to a part which has no image."""
+
+    part = serializers.IntegerField(min_value=1)
+    image = serializers.ImageField(
+        validators=[FileExtensionValidator(IMAGE_EXTENSIONS)],
+        help_text=_("PNG, JPEG, GIF, WebP or BMP file"),
+    )
+
+    def validate_image(self, file):
+        """Check the actual content, as the file name could be misleading."""
+        if file.image.format not in IMAGE_FORMATS:
+            raise serializers.ValidationError(_("This type of image is not supported"))
+
+        if file.image.width * file.image.height > MAX_IMAGE_PIXELS:
+            raise serializers.ValidationError(_("The image dimensions are too large"))
+
+        return file
