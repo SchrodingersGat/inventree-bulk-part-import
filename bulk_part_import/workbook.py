@@ -77,7 +77,7 @@ class Workbook:
     ignored_sheets: list[str] = field(default_factory=list)
 
 
-class CellError(str):  # noqa: FURB189
+class CellError(str):
     """The text of an Excel error value, such as #REF!."""
 
 
