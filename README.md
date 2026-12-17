@@ -57,40 +57,7 @@ Press **Continue** to list the parts which are ready, then select which of them 
 
 Each part is saved separately, along with its manufacturer and supplier parts. If anything fails, nothing is saved for that part and the others continue. If a record was changed by somebody else after the review, the part has to be checked again. Importing the same workbook again does not create duplicates.
 
-Keep the page open until the import has finished. It takes a few minutes for 2000 parts. Attachments are not supported yet.
-
-### API
-
-Workbooks can also be read via the API:
-
-`POST /plugin/bulk-part-import/parse/` with the workbook (CSV, XLS or XLSX) as the `file` field.
-
-The response contains the rows, a suggested field for each column, and any warnings. Nothing is saved. The user must be able to view parts, and either add or change them.
-
-`POST /plugin/bulk-part-import/plan/` compares rows with the existing records, and returns what an import would do. Nothing is saved. For example:
-
-```json
-{
-  "rows": [{"line": 2, "data": {"ipn": "BRK-1", "name": "Bracket"}}],
-  "category": 3,
-  "part_decisions": [{"key": "...", "action": "update", "part": 12}],
-  "company_decisions": [{"key": "...", "action": "create"}]
-}
-```
-
-Each part and company in the response has a `key`, which is used to send a decision.
-
-`POST /plugin/bulk-part-import/import/` saves up to 25 parts. It takes the same data as `plan/`, along with the parts which are approved:
-
-```json
-{"approved": [{"key": "...", "fingerprint": "..."}]}
-```
-
-The `fingerprint` is provided by `plan/`. The plan is calculated again before each part is saved, and the part is not saved if it is different. The response contains a `status` for each part: `created`, `updated`, `unchanged`, `changed` (check it again) or `failed`. To create a company which is used by more than one request, include its `roles` in the company decision.
-
-`POST /plugin/bulk-part-import/image/` adds an image to a part which has no image, with the `part` (ID) and `image` fields. The response contains a `status`: `saved`, `exists` or `locked`.
-
-Only the active sheet of an Excel file is read. The first row which is not blank must contain the column names.
+Keep the page open until the import has finished.
 
 ## Development
 
