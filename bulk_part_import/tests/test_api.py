@@ -5,6 +5,7 @@ from unittest import mock
 
 from common.models import InvenTreeSetting
 from company.models import Company
+from django.contrib.auth.models import Group
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from InvenTree.unit_test import InvenTreeAPITestCase
@@ -174,6 +175,84 @@ class PermissionTests(ImportAPITestCase):
 
         # The panel is not displayed on other pages
         self.assertEqual(self.panels("part"), [])
+
+    def set_group(self, value, expected_code=200):
+        """Select the access group, in the same way as the settings page."""
+        self.user.is_staff = True
+        self.user.save()
+        url = reverse(
+            "api-plugin-setting-detail",
+            kwargs={"plugin": "bulk-part-import", "key": "ACCESS_GROUP"},
+        )
+        data = self.patch(url, {"value": value}, expected_code=expected_code).data
+        self.user.is_staff = False
+        self.user.save()
+        return data
+
+    def check_access(self, allowed):
+        """Check the panel and every endpoint."""
+        self.assertEqual(self.panels(), ["bulk-part-import"] if allowed else [])
+
+        for name in ["parse", "category", "company", "plan", "import", "image"]:
+            with self.subTest(endpoint=name):
+                url = reverse(f"plugin:bulk-part-import:{name}")
+                options = (
+                    {"format": "multipart"}
+                    if name in ["parse", "image"]
+                    else {"format": "json"}
+                )
+                response = self.client.post(url, {}, **options)
+
+                if allowed:
+                    self.assertNotIn(response.status_code, [401, 403, 404])
+                else:
+                    self.assertEqual(response.status_code, 403)
+
+    def test_access_group(self):
+        """If a group is selected, only its members have access."""
+        InvenTreeSetting.set_setting("ENABLE_PLUGINS_INTERFACE", True, None)
+        self.addCleanup(self.plugin.set_setting, "ACCESS_GROUP", "")
+
+        for role in ["part.add", "part.change", "purchase_order.view"]:
+            self.assignRole(role)
+
+        group = Group.objects.create(name="Importers")
+
+        # No group is selected
+        self.check_access(True)
+
+        data = self.set_group(group.pk)
+        self.assertEqual(data["model_name"], "auth.group")
+        self.assertEqual(data["api_url"], reverse("api-group-list"))
+        self.check_access(False)
+
+        # This includes superusers
+        self.user.is_superuser = True
+        self.user.save()
+        self.check_access(False)
+        self.user.is_superuser = False
+        self.user.save()
+
+        self.user.groups.add(group)
+        self.check_access(True)
+
+        # The roles are still required
+        self.clearRoles()
+        self.check_access(False)
+        self.assignRole("part.add")
+        self.assignRole("part.change")
+        self.assignRole("purchase_order.view")
+
+        # If the group is deleted, access is not opened to everyone
+        group.delete()
+        self.check_access(False)
+
+        for invalid in [group.pk or 999999, 999999, "Importers", "-1"]:
+            self.set_group(invalid, expected_code=400)
+
+        # Clear the selection
+        self.set_group(None)
+        self.check_access(True)
 
     def test_anonymous(self):
         """Anonymous users do not have access."""
